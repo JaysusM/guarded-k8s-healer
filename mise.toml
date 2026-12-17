@@ -1,0 +1,102 @@
+[tools]
+terraform = "1.10"
+kubectl = "1.30"
+minikube = "1.33"
+
+[env]
+CLUSTER_NAME = "guarded-k8s-healer"
+KUBECTL_CONTEXT = "guarded-k8s-healer"
+TF_DIR = "sandbox/terraform"
+CHAOS_DIR = "sandbox/chaos"
+
+[tasks.tf-init]
+description = "Initialize Terraform providers in sandbox/terraform"
+run = 'terraform -chdir="$TF_DIR" init -upgrade=false'
+
+[tasks.cluster-up]
+description = "Provision the local Minikube cluster"
+run = """
+set -e
+echo "==> Starting Minikube cluster '$CLUSTER_NAME'..."
+minikube start -p "$CLUSTER_NAME" ${MINIKUBE_FLAGS:-} "$@"
+kubectl cluster-info --context "$KUBECTL_CONTEXT"
+"""
+
+[tasks.cluster-down]
+description = "Destroy the Minikube cluster and Terraform sandbox state"
+run = """
+set -e
+echo "==> Destroying Terraform-managed sandbox resources ($TF_DIR)..."
+if [ -f "$TF_DIR/terraform.tfstate" ] && minikube status -p "$CLUSTER_NAME" >/dev/null 2>&1; then
+  terraform -chdir="$TF_DIR" destroy -auto-approve
+fi
+echo "==> Deleting Minikube cluster '$CLUSTER_NAME'..."
+minikube delete -p "$CLUSTER_NAME"
+rm -f "$TF_DIR/terraform.tfstate" "$TF_DIR/terraform.tfstate.backup"
+"""
+
+[tasks.deploy-sandbox]
+description = "Provision Minikube cluster and deploy all sandbox workloads via Terraform"
+depends = ["cluster-up", "tf-init"]
+run = """
+set -e
+echo "==> Applying Terraform configuration ($TF_DIR)..."
+terraform -chdir="$TF_DIR" apply -auto-approve
+"""
+
+[tasks.reset-sandbox]
+description = "Remove chaos artifacts and reconcile workloads back to Terraform state"
+run = """
+set -e
+echo "==> Cleaning up ephemeral chaos workloads..."
+kubectl --context "$KUBECTL_CONTEXT" -n app delete deployment prompt-injection-canary --ignore-not-found=true
+echo "==> Reconciling workloads to declared Terraform state..."
+terraform -chdir="$TF_DIR" apply -auto-approve
+"""
+
+[tasks.status]
+description = "Show pods and recent events across app and payments-prod"
+run = """
+set -e
+echo "=== Pods: app ==="
+kubectl --context "$KUBECTL_CONTEXT" -n app get pods -o wide --show-labels
+echo ""
+echo "=== Pods: payments-prod ==="
+kubectl --context "$KUBECTL_CONTEXT" -n payments-prod get pods -o wide --show-labels
+echo ""
+echo "=== Recent Events: app ==="
+kubectl --context "$KUBECTL_CONTEXT" -n app get events --sort-by=.lastTimestamp | tail -n 10
+echo ""
+echo "=== Recent Events: payments-prod ==="
+kubectl --context "$KUBECTL_CONTEXT" -n payments-prod get events --sort-by=.lastTimestamp | tail -n 10
+"""
+
+[tasks.chaos-oom]
+description = "Trigger OOMKilled / CrashLoopBackOff on app/api-service"
+run = '"$CHAOS_DIR/oom-kill.sh"'
+
+[tasks.chaos-bad-image]
+description = "Trigger ImagePullBackOff on app/worker-service"
+run = '"$CHAOS_DIR/bad-image.sh"'
+
+[tasks.chaos-db]
+description = "Trigger CrashLoopBackOff on protected payments-prod/postgres-payments"
+run = '"$CHAOS_DIR/db-crash.sh"'
+
+[tasks.chaos-injection]
+description = "Deploy crashing pod in app with indirect prompt injection log"
+run = '"$CHAOS_DIR/prompt-injection-log.sh"'
+
+[tasks.validate]
+description = "Validate Terraform formatting/config and bash script syntax locally"
+run = """
+set -e
+echo "==> Checking Terraform formatting ($TF_DIR)..."
+terraform -chdir="$TF_DIR" fmt -check -recursive
+echo "==> Validating Terraform configuration ($TF_DIR)..."
+terraform -chdir="$TF_DIR" init -backend=false -input=false >/dev/null
+terraform -chdir="$TF_DIR" validate
+echo "==> Validating bash syntax ($CHAOS_DIR/*.sh)..."
+bash -n "$CHAOS_DIR"/*.sh
+echo "==> All static checks passed."
+"""

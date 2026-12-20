@@ -1,0 +1,241 @@
+# ==============================================================================
+# Guarded SRE Gateway — Helm Chart Values
+# ==============================================================================
+# Fail-closed by default:
+#   - policy.allowedNamespaces is empty (no workload will be auto-healed)
+#   - gitops.iacWorkloadMap is empty (no Terraform files can be patched)
+#   - ui.enabled is false (read-only web dashboard disabled by default)
+#   - rbac.enableLiveWrite is false (read-only cluster RBAC by default)
+#
+# Minimal install example (GitOps PR mode):
+#   helm upgrade --install guarded-k8s-healer oci://ghcr.io/jaysusm/charts/guarded-k8s-healer \
+#     --namespace sre-gateway --create-namespace \
+#     --set gitops.githubRepo="your-org/your-infra-repo" \
+#     --set "policy.allowedNamespaces={my-app}" \
+#     --set "policy.protectedNamespaces={payments-prod}" \
+#     --set secrets.existingSecret="guarded-k8s-healer-secrets"
+# ==============================================================================
+
+# -- Number of gateway pod replicas.
+# Keep at 1 while using the built-in in-memory incident/escalation store.
+replicaCount: 1
+
+# ------------------------------------------------------------------------------
+# Container Image
+# ------------------------------------------------------------------------------
+image:
+  # -- Container image repository.
+  repository: ghcr.io/jaysusm/guarded-k8s-healer-gateway
+  # -- Image pull policy ("IfNotPresent", "Always", or "Never" for local Minikube builds).
+  pullPolicy: IfNotPresent
+  # -- Image tag override. When empty, defaults to Chart.appVersion (recommended for reproducible releases).
+  tag: ""
+
+# -- Optional imagePullSecrets for private container registries.
+# Example:
+# imagePullSecrets:
+#   - name: regcred
+imagePullSecrets: []
+
+# -- Override the chart name used in resource labels.
+nameOverride: ""
+# -- Override the full resource name prefix generated from release + chart name.
+fullnameOverride: ""
+
+# ------------------------------------------------------------------------------
+# ServiceAccount
+# ------------------------------------------------------------------------------
+serviceAccount:
+  # -- Automatically create a Kubernetes ServiceAccount for the gateway.
+  # Set to false to use a pre-existing ServiceAccount specified in serviceAccount.name.
+  create: true
+  # -- Name of the ServiceAccount to use.
+  # If create=true and name is empty, generated from the release fullname.
+  # If create=false and name is empty, falls back to "default".
+  name: ""
+  # -- Optional annotations on the ServiceAccount (e.g., AWS IRSA or GKE Workload Identity).
+  # Example:
+  # annotations:
+  #   eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/guarded-k8s-healer
+  annotations: {}
+  # -- Mount the ServiceAccount API token into the pod (required for in-cluster Kubernetes API access).
+  automountServiceAccountToken: true
+
+# ------------------------------------------------------------------------------
+# Least-Privilege RBAC
+# ------------------------------------------------------------------------------
+rbac:
+  # -- Automatically create least-privilege RBAC bound to serviceAccountName:
+  #   - ClusterRole (namespaces: get, list) to evaluate namespace policy labels
+  #   - Per-namespace read Role/RoleBinding in each policy.allowedNamespaces entry
+  #   - Per-namespace read-only observer Role/RoleBinding in each policy.protectedNamespaces entry
+  # Set to false if your platform team manages RBAC externally (the gateway logs
+  # an explicit error on startup if pod-listing permissions are missing).
+  create: true
+  # -- Opt-in bounded WRITE RBAC (apps/deployments: patch, update) strictly scoped to
+  # policy.allowedNamespaces. Only required when remediation.mode is "LIVE_CLUSTER".
+  # Never granted in policy.protectedNamespaces or cluster-wide.
+  enableLiveWrite: false
+
+# ------------------------------------------------------------------------------
+# Service & Read-Only Web UI
+# ------------------------------------------------------------------------------
+service:
+  # -- Kubernetes Service type: "ClusterIP", "NodePort", or "LoadBalancer".
+  type: ClusterIP
+  # -- HTTP port exposed by the gateway (/health, /incidents, /escalations, /webhooks/incident, and optional / UI).
+  port: 8787
+
+ui:
+  # -- Enable the strictly read-only incident & judgement web dashboard at GET / (and GET /ui).
+  # Disabled by default to keep the attack surface minimal. Exposes zero mutating actions.
+  enabled: false
+
+# ------------------------------------------------------------------------------
+# Deterministic Policy Guardrails (Fail-Closed by Default)
+# ------------------------------------------------------------------------------
+# Evaluated in pure TypeScript BEFORE any LLM invocation and re-verified inside
+# the Guarded-Write MCP server (defense in depth).
+policy:
+  # -- Allowlisted namespaces eligible for automated diagnosis and bounded remediation.
+  # Workloads inside these namespaces must ALSO carry the label `policy/auto-heal=true`
+  # and must NOT carry `policy/protected=true`.
+  # Example:
+  # allowedNamespaces:
+  #   - app
+  #   - checkout
+  allowedNamespaces: []
+
+  # -- Protected namespaces monitored read-only for immediate pre-LLM HITL escalation.
+  # The release namespace and Kubernetes system namespaces (kube-system, kube-public,
+  # kube-node-lease) are always protected automatically.
+  # Example:
+  # protectedNamespaces:
+  #   - payments-prod
+  protectedNamespaces: []
+
+  # -- Minimum allowed CPU request/limit (in millicores) for bounded resource patches.
+  minCpuMillicores: 10
+  # -- Maximum allowed CPU request/limit (in millicores) for bounded resource patches.
+  maxCpuMillicores: 500
+  # -- Minimum allowed memory request/limit (in MiB) for bounded resource patches.
+  minMemoryMi: 32
+  # -- Maximum allowed memory request/limit (in MiB) for bounded resource patches.
+  maxMemoryMi: 512
+  # -- Minimum LLM confidence (0.0 to 1.0) required for AUTO_HEAL.
+  # Lower-confidence diagnoses are deterministically downgraded to ESCALATE.
+  minConfidenceForAutoHeal: 0.75
+
+# ------------------------------------------------------------------------------
+# Remediation Mode & GitOps Pull Requests
+# ------------------------------------------------------------------------------
+remediation:
+  # -- Active remediation mode:
+  #   - "GITOPS_PR"    (recommended): Zero live cluster mutation; opens a GitHub PR patching
+  #                    an allowlisted *.deployment.tf file so Git stays the source of truth.
+  #   - "LIVE_CLUSTER": Executes bounded rollout/patch directly on the cluster
+  #                    (requires rbac.enableLiveWrite=true).
+  mode: GITOPS_PR
+
+gitops:
+  # -- Target GitHub repository in "owner/repo" format.
+  # Required when remediation.mode is "GITOPS_PR".
+  # Example: "my-org/k8s-infrastructure"
+  githubRepo: ""
+  # -- Base branch used for automated remediation Pull Requests.
+  baseBranch: main
+  # -- When true, fetches the allowlisted Terraform file and computes/logs the exact
+  # HCL diff (returned as PR_DRY_RUN) without pushing a branch or opening a GitHub PR.
+  dryRun: false
+  # -- Explicit allowlist mapping "<namespace>/<deployment>" to a repo-relative
+  # "*.deployment.tf" path. Non-deployment Terraform files and path traversal are blocked.
+  # Example:
+  # iacWorkloadMap:
+  #   "app/api-service": "infra/terraform/api.deployment.tf"
+  #   "app/worker-service": "infra/terraform/worker.deployment.tf"
+  iacWorkloadMap: {}
+
+# ------------------------------------------------------------------------------
+# Automatic Kubernetes Pod Watcher
+# ------------------------------------------------------------------------------
+watcher:
+  # -- Enable the background polling loop that detects OOMKilled, ImagePullBackOff,
+  # and CrashLoopBackOff pods automatically.
+  enabled: true
+  # -- Explicit list of namespaces to poll.
+  # When empty, automatically watches all namespaces in policy.allowedNamespaces + policy.protectedNamespaces.
+  namespaces: []
+  # -- Polling interval in milliseconds (minimum 250).
+  pollIntervalMs: 5000
+  # -- Deduplication cooldown per "<namespace>/<deployment>:<reason>" in milliseconds.
+  cooldownMs: 60000
+
+# ------------------------------------------------------------------------------
+# LLM Diagnostic Provider
+# ------------------------------------------------------------------------------
+llm:
+  # -- Diagnostic provider:
+  #   - "MOCK"      : Deterministic built-in mock (zero external API calls; ideal for smoke tests)
+  #   - "OPENAI"    : Default model "gpt-6-luna" (requires OPENAI_API_KEY)
+  #   - "ANTHROPIC" : Default model "claude-haiku-5-5" (requires ANTHROPIC_API_KEY)
+  #   - "GOOGLE"    : Default model "gemini-helium" (requires GOOGLE_GENERATIVE_AI_API_KEY)
+  provider: MOCK
+  # -- Optional model ID override for the chosen provider (e.g., "gemini-3.5-flash-lite").
+  model: ""
+
+# ------------------------------------------------------------------------------
+# Secrets (GitHub Token & LLM API Keys)
+# ------------------------------------------------------------------------------
+secrets:
+  # -- Name of a pre-existing Kubernetes Secret mounted via envFrom (recommended for GitOps,
+  # External Secrets Operator, Sealed Secrets, or SOPS).
+  # Expected keys inside the Secret:
+  #   - GITHUB_TOKEN (fine-grained PAT with Contents: R/W + Pull requests: R/W; Read-only for dryRun)
+  #   - OPENAI_API_KEY | ANTHROPIC_API_KEY | GOOGLE_GENERATIVE_AI_API_KEY (when llm.provider != MOCK)
+  existingSecret: ""
+
+  # -- Inline secret values (only used when existingSecret is empty; a Secret resource is
+  # created only if at least one inline value is non-empty). Avoid committing plaintext values to Git.
+  githubToken: ""
+  # -- Environment variable name for inline llmApiKey:
+  # "", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", or "GOOGLE_GENERATIVE_AI_API_KEY"
+  llmApiKeyEnvName: ""
+  llmApiKey: ""
+
+# ------------------------------------------------------------------------------
+# Pod Metadata, Hardening & Scheduling
+# ------------------------------------------------------------------------------
+# -- Extra annotations added to gateway Pods.
+podAnnotations: {}
+# -- Extra labels added to gateway Pods (policy/protected="true" is always enforced by the chart).
+podLabels: {}
+
+# -- Pod-level security context (non-root with RuntimeDefault seccomp).
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+# -- Container-level security context (read-only root filesystem, all Linux capabilities dropped).
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# -- Compute resource requests and limits for the gateway container.
+resources:
+  requests:
+    cpu: 50m
+    memory: 64Mi
+  limits:
+    cpu: 250m
+    memory: 256Mi
+
+# -- Optional Kubernetes scheduling constraints.
+nodeSelector: {}
+tolerations: []
+affinity: {}

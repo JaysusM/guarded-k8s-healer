@@ -115,12 +115,13 @@ export const ReplicaSetRevisionSchema = z.object({
 export type ReplicaSetRevision = z.infer<typeof ReplicaSetRevisionSchema>;
 
 export const GitOpsPrMetadataSchema = z.object({
-  prNumber: z.number().int().min(1),
+  prNumber: z.number().int().min(0),
   prUrl: z.string().url(),
   branch: z.string().min(1),
   baseBranch: z.string().min(1),
   filePath: z.string().min(1),
   diff: z.string(),
+  dryRun: z.boolean().optional(),
 });
 export type GitOpsPrMetadata = z.infer<typeof GitOpsPrMetadataSchema>;
 

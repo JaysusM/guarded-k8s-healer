@@ -12,6 +12,7 @@ import type { K8sClient } from "@k8s/k8s-client";
 import { verifyPodReadPermissions } from "@k8s/k8s-permissions";
 import { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
 import { IncidentOrchestrator } from "@orchestrator/incident-orchestrator";
+import { renderDashboardHtml } from "@ui/dashboard";
 import { PodWatcher } from "@watcher/pod-watcher";
 
 export type { CreateGatewayAppOptions, GatewayApp };
@@ -44,6 +45,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           token: config.githubToken,
           repo: resolvedRepo,
           baseBranch: config.githubBaseBranch,
+          dryRun: config.gitopsDryRun,
         })
       : undefined);
 
@@ -75,10 +77,33 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
     const { pathname } = url;
 
     try {
+      if (request.method === "GET" && (pathname === "/" || pathname === "/ui")) {
+        if (!config.uiEnabled) {
+          return jsonResponse(
+            {
+              error: "UI is disabled. Set UI_ENABLED=true (or Helm ui.enabled=true) to enable the read-only incident dashboard.",
+            },
+            404,
+          );
+        }
+        return new Response(renderDashboardHtml(), {
+          status: 200,
+          headers: {
+            "content-type": "text/html; charset=utf-8",
+            "x-content-type-options": "nosniff",
+            "referrer-policy": "no-referrer",
+            "cache-control": "no-store",
+            "content-security-policy":
+              "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'",
+          },
+        });
+      }
+
       if (request.method === "GET" && pathname === "/health") {
         return jsonResponse({
           status: "ok",
           service: "guarded-k8s-healer-gateway",
+          uiEnabled: config.uiEnabled,
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
           kubectlContext: config.k8sInCluster ? "in-cluster-serviceaccount" : config.kubectlContext,
@@ -87,9 +112,10 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           protectedNamespaces: config.protectedNamespaces,
           gitops: {
             configured: gitopsPrClient?.isConfigured() ?? false,
-            missingConfigReason:
-              gitopsPrClient?.missingConfigReason() ??
-              "GITHUB_REPO is not set and could not be inferred from git remote 'origin'.",
+            dryRun: config.gitopsDryRun,
+            missingConfigReason: gitopsPrClient
+              ? gitopsPrClient.missingConfigReason()
+              : "GITHUB_REPO is not set and could not be inferred from git remote 'origin'.",
             baseBranch: config.githubBaseBranch,
           },
           watcher: watcher.getStatus(config.watchEnabled),

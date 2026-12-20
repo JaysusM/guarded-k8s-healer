@@ -53,6 +53,7 @@ export enum RemediationActionType {
 export enum WriteOperationCode {
   APPLIED = "APPLIED",
   PR_CREATED = "PR_CREATED",
+  PR_DRY_RUN = "PR_DRY_RUN",
   NO_DIFF_NEEDED = "NO_DIFF_NEEDED",
   POLICY_VIOLATION = "POLICY_VIOLATION",
   BOUNDS_VIOLATION = "BOUNDS_VIOLATION",

@@ -17,6 +17,7 @@ const gitopsPrClient = resolvedRepo
       token: config.githubToken,
       repo: resolvedRepo,
       baseBranch: config.githubBaseBranch,
+      dryRun: config.gitopsDryRun,
     })
   : undefined;
 

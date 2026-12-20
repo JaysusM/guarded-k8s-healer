@@ -75,6 +75,12 @@ variable "remediation_mode" {
   }
 }
 
+variable "ui_enabled" {
+  description = "Enable the read-only incident & judgement web dashboard at GET / (disabled by default)."
+  type        = bool
+  default     = false
+}
+
 variable "enable_live_write_rbac" {
   description = "Opt-in flag to bind deployment patch/update RBAC strictly in allowed_namespaces (only needed for LIVE_CLUSTER mode)."
   type        = bool
@@ -106,6 +112,12 @@ variable "github_base_branch" {
   description = "Base branch for automated Terraform remediation PRs."
   type        = string
   default     = "main"
+}
+
+variable "gitops_dry_run" {
+  description = "When true, computes and logs Terraform PR diffs without pushing branches or opening GitHub PRs."
+  type        = bool
+  default     = false
 }
 
 variable "iac_workload_map" {

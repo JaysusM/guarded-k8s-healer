@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gateway:
+    name: Gateway Typecheck & Tests
+    runs-on: ubuntu-26.04
+    defaults:
+      run:
+        working-directory: gateway
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Run unit and integration tests
+        run: bun test
+
+  infra-and-helm:
+    name: Terraform, Helm & Shell Validation
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10"
+
+      - name: Setup Helm
+        uses: azure/setup-helm@v4
+        with:
+          version: "v3.17.4"
+
+      - name: Validate sandbox Terraform
+        run: |
+          terraform -chdir=sandbox/terraform fmt -check -recursive
+          terraform -chdir=sandbox/terraform init -backend=false -input=false
+          terraform -chdir=sandbox/terraform validate
+
+      - name: Validate deploy Terraform
+        run: |
+          terraform -chdir=deploy/terraform fmt -check -recursive
+          terraform -chdir=deploy/terraform init -backend=false -input=false
+          terraform -chdir=deploy/terraform validate
+
+      - name: Lint and template Helm chart
+        run: |
+          helm lint charts/guarded-k8s-healer --set gitops.githubRepo=example/repo
+          helm lint charts/guarded-k8s-healer \
+            --set gitops.githubRepo=example/repo \
+            --set serviceAccount.create=false \
+            --set serviceAccount.name=existing-sa \
+            --set rbac.create=false
+          helm template ci-release charts/guarded-k8s-healer \
+            --namespace sre-gateway \
+            --set gitops.githubRepo=example/repo \
+            --set "policy.allowedNamespaces={app}" \
+            --set "policy.protectedNamespaces={payments-prod}" \
+            --set secrets.existingSecret=gateway-secrets >/dev/null
+
+      - name: Validate chaos shell scripts
+        run: bash -n sandbox/chaos/*.sh
+
+  docker-build:
+    name: Docker Image Build Check
+    runs-on: ubuntu-26.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build gateway image (no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./gateway
+          file: ./gateway/Dockerfile
+          push: false
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

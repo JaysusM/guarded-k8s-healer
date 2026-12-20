@@ -24,6 +24,7 @@ resource "kubernetes_config_map_v1" "gateway_config" {
   data = {
     GATEWAY_HOST              = "0.0.0.0"
     GATEWAY_PORT              = "8787"
+    UI_ENABLED                = tostring(var.ui_enabled)
     K8S_IN_CLUSTER            = "true"
     REMEDIATION_MODE          = var.remediation_mode
     ALLOWED_NAMESPACES        = join(",", var.allowed_namespaces)
@@ -39,6 +40,7 @@ resource "kubernetes_config_map_v1" "gateway_config" {
     LLM_PROVIDER              = var.llm_provider
     GITHUB_REPO               = var.github_repo
     GITHUB_BASE_BRANCH        = var.github_base_branch
+    GITOPS_DRY_RUN            = tostring(var.gitops_dry_run)
     IAC_WORKLOAD_MAP          = jsonencode(var.iac_workload_map)
   }
 }

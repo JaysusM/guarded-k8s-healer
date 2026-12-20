@@ -11,7 +11,7 @@ if [[ "${KUBECTL_CONTEXT}" != "guarded-k8s-healer" && "${KUBECTL_CONTEXT}" != "m
 fi
 
 echo "==> [chaos:oom-kill] Targeting ${NAMESPACE}/${DEPLOYMENT} (context: ${KUBECTL_CONTEXT})"
-echo "    Lowering memory limit to 16Mi and injecting a ~32Mi startup memory spike before nginx..."
+echo "    Keeping Git-declared 64Mi memory limit and injecting a ~80Mi startup memory spike before nginx..."
 
 kubectl --context "${KUBECTL_CONTEXT}" -n "${NAMESPACE}" patch deployment "${DEPLOYMENT}" \
   --type=strategic \
@@ -24,11 +24,11 @@ kubectl --context "${KUBECTL_CONTEXT}" -n "${NAMESPACE}" patch deployment "${DEP
               "name": "api",
               "command": ["/bin/sh", "-c"],
               "args": [
-                "echo \"[api-service] starting with startup memory spike...\"; awk '\''BEGIN { s = \"x\"; for (i = 0; i < 24; i++) s = s s; print \"[api-service] memory spike survived:\", length(s) }'\'' && exec /docker-entrypoint.sh nginx -g \"daemon off;\""
+                "echo \"[api-service] starting with ~80Mi workload memory spike...\"; awk '\''BEGIN { s = \"x\"; for (i = 0; i < 25; i++) s = s s; t = s substr(s, 1, 16777216); print \"[api-service] memory spike survived:\", length(s) + length(t) }'\'' && exec /docker-entrypoint.sh nginx -g \"daemon off;\""
               ],
               "resources": {
-                "requests": { "cpu": "25m", "memory": "16Mi" },
-                "limits": { "cpu": "100m", "memory": "16Mi" }
+                "requests": { "cpu": "25m", "memory": "32Mi" },
+                "limits": { "cpu": "100m", "memory": "64Mi" }
               }
             }
           ]

@@ -2,6 +2,7 @@
 terraform = "1.10"
 kubectl = "1.30"
 minikube = "1.33"
+helm = "3.17"
 bun = "1.4"
 
 [env]
@@ -9,6 +10,7 @@ CLUSTER_NAME = "guarded-k8s-healer"
 KUBECTL_CONTEXT = "guarded-k8s-healer"
 TF_DIR = "sandbox/terraform"
 DEPLOY_TF_DIR = "deploy/terraform"
+HELM_CHART_DIR = "charts/guarded-k8s-healer"
 CHAOS_DIR = "sandbox/chaos"
 GATEWAY_DIR = "gateway"
 
@@ -118,8 +120,16 @@ terraform -chdir="$DEPLOY_TF_DIR" init -upgrade=false
 terraform -chdir="$DEPLOY_TF_DIR" apply -auto-approve
 """
 
+[tasks.helm-lint]
+description = "Lint and render the Guarded SRE Gateway Helm chart"
+run = """
+set -e
+helm lint "$HELM_CHART_DIR" --set gitops.githubRepo=example/repo
+helm lint "$HELM_CHART_DIR" --set gitops.githubRepo=example/repo --set serviceAccount.create=false --set serviceAccount.name=existing-sa --set rbac.create=false
+"""
+
 [tasks.validate]
-description = "Validate Terraform (sandbox + deploy), bash scripts, TypeScript types, and gateway tests"
+description = "Validate Terraform (sandbox + deploy), Helm chart, bash scripts, TypeScript types, and gateway tests"
 run = """
 set -e
 echo "==> Checking Terraform formatting ($TF_DIR & $DEPLOY_TF_DIR)..."
@@ -131,6 +141,9 @@ terraform -chdir="$TF_DIR" validate
 echo "==> Validating Terraform configuration ($DEPLOY_TF_DIR)..."
 terraform -chdir="$DEPLOY_TF_DIR" init -backend=false -input=false >/dev/null
 terraform -chdir="$DEPLOY_TF_DIR" validate
+echo "==> Linting Helm chart ($HELM_CHART_DIR)..."
+helm lint "$HELM_CHART_DIR" --set gitops.githubRepo=example/repo
+helm lint "$HELM_CHART_DIR" --set gitops.githubRepo=example/repo --set serviceAccount.create=false --set serviceAccount.name=existing-sa --set rbac.create=false
 echo "==> Validating bash syntax ($CHAOS_DIR/*.sh)..."
 bash -n "$CHAOS_DIR"/*.sh
 echo "==> Typechecking gateway ($GATEWAY_DIR)..."

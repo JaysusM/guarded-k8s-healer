@@ -1,0 +1,42 @@
+{{- if and (eq .Values.remediation.mode "GITOPS_PR") (not .Values.gitops.githubRepo) }}
+{{- fail "gitops.githubRepo is required in 'owner/repo' format when remediation.mode is GITOPS_PR" }}
+{{- end }}
+{{- $protectedNamespaces := concat .Values.policy.protectedNamespaces (list .Release.Namespace "kube-system" "kube-public" "kube-node-lease") | uniq }}
+{{- $watchNamespaces := .Values.watcher.namespaces }}
+{{- if eq (len $watchNamespaces) 0 }}
+{{- $watchNamespaces = concat .Values.policy.allowedNamespaces .Values.policy.protectedNamespaces | uniq }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "guarded-k8s-healer.fullname" . }}-config
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "guarded-k8s-healer.labels" . | nindent 4 }}
+data:
+  GATEWAY_HOST: "0.0.0.0"
+  GATEWAY_PORT: {{ .Values.service.port | quote }}
+  UI_ENABLED: {{ .Values.ui.enabled | quote }}
+  K8S_IN_CLUSTER: "true"
+  REMEDIATION_MODE: {{ .Values.remediation.mode | quote }}
+  ALLOWED_NAMESPACES: {{ join "," .Values.policy.allowedNamespaces | quote }}
+  PROTECTED_NAMESPACES: {{ join "," $protectedNamespaces | quote }}
+  POLICY_MIN_CPU_MILLICORES: {{ .Values.policy.minCpuMillicores | quote }}
+  POLICY_MAX_CPU_MILLICORES: {{ .Values.policy.maxCpuMillicores | quote }}
+  POLICY_MIN_MEMORY_MI: {{ .Values.policy.minMemoryMi | quote }}
+  POLICY_MAX_MEMORY_MI: {{ .Values.policy.maxMemoryMi | quote }}
+  MIN_CONFIDENCE_FOR_AUTO_HEAL: {{ .Values.policy.minConfidenceForAutoHeal | quote }}
+  WATCH_ENABLED: {{ .Values.watcher.enabled | quote }}
+  WATCH_NAMESPACES: {{ join "," $watchNamespaces | quote }}
+  WATCH_POLL_INTERVAL_MS: {{ .Values.watcher.pollIntervalMs | quote }}
+  WATCH_COOLDOWN_MS: {{ .Values.watcher.cooldownMs | quote }}
+  LLM_PROVIDER: {{ .Values.llm.provider | quote }}
+  {{- if .Values.llm.model }}
+  LLM_MODEL: {{ .Values.llm.model | quote }}
+  {{- end }}
+  {{- if .Values.gitops.githubRepo }}
+  GITHUB_REPO: {{ .Values.gitops.githubRepo | quote }}
+  {{- end }}
+  GITHUB_BASE_BRANCH: {{ .Values.gitops.baseBranch | quote }}
+  GITOPS_DRY_RUN: {{ .Values.gitops.dryRun | quote }}
+  IAC_WORKLOAD_MAP: {{ .Values.gitops.iacWorkloadMap | toJson | quote }}

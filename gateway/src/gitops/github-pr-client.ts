@@ -80,6 +80,7 @@ export class GitHubApiPrClient implements GitOpsPrClient {
   private readonly token?: string;
   private readonly repo: string;
   private readonly baseBranch: string;
+  private readonly dryRun: boolean;
   private readonly apiBaseUrl: string;
   private readonly fetchImpl: typeof fetch;
 
@@ -91,16 +92,17 @@ export class GitHubApiPrClient implements GitOpsPrClient {
     this.token = options.token;
     this.repo = repo;
     this.baseBranch = options.baseBranch ?? "main";
+    this.dryRun = options.dryRun ?? false;
     this.apiBaseUrl = (options.apiBaseUrl ?? "https://api.github.com").replace(/\/$/, "");
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
   isConfigured(): boolean {
-    return Boolean(this.token && this.repo);
+    return this.dryRun ? Boolean(this.repo) : Boolean(this.token && this.repo);
   }
 
   missingConfigReason(): string | null {
-    if (!this.token) {
+    if (!this.dryRun && !this.token) {
       return `GITHUB_TOKEN is not set (required when REMEDIATION_MODE=${RemediationMode.GITOPS_PR}).`;
     }
     return null;
@@ -111,15 +113,21 @@ export class GitHubApiPrClient implements GitOpsPrClient {
     path: string,
     body?: Record<string, unknown>,
   ): Promise<T> {
+    const headers: Record<string, string> = {
+      accept: "application/vnd.github+json",
+      "x-github-api-version": "2022-11-28",
+      "user-agent": "guarded-k8s-healer-gateway",
+    };
+    if (this.token) {
+      headers.authorization = `Bearer ${this.token}`;
+    }
+    if (body) {
+      headers["content-type"] = "application/json";
+    }
+
     const res = await this.fetchImpl(`${this.apiBaseUrl}${path}`, {
       method,
-      headers: {
-        authorization: `Bearer ${this.token}`,
-        accept: "application/vnd.github+json",
-        "x-github-api-version": "2022-11-28",
-        "user-agent": "guarded-k8s-healer-gateway",
-        ...(body ? { "content-type": "application/json" } : {}),
-      },
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
 
@@ -164,6 +172,30 @@ export class GitHubApiPrClient implements GitOpsPrClient {
       };
     }
 
+    const safeDeployment = params.deployment.replace(/[^a-zA-Z0-9-]/g, "-");
+    const safeIncident = params.incidentId.replace(/[^a-zA-Z0-9_-]/g, "-");
+    const branch = `sre/heal-${safeDeployment}-${safeIncident}`;
+
+    if (this.dryRun) {
+      const pr: GitOpsPrMetadata = {
+        prNumber: 0,
+        prUrl: `https://github.com/${this.repo}/compare/${this.baseBranch}...${branch}`,
+        branch,
+        baseBranch: this.baseBranch,
+        filePath: params.filePath,
+        diff: patched.diff,
+        dryRun: true,
+      };
+      console.log(
+        `[gitops:dry-run] Would open PR on ${this.repo} (${this.baseBranch} <- ${branch}) patching '${params.filePath}':\n${patched.diff}`,
+      );
+      return {
+        status: WriteOperationCode.PR_DRY_RUN,
+        pr,
+        message: `[DRY RUN] Simulated GitHub PR patching '${params.filePath}' on branch '${branch}' (no branch pushed, no PR opened).`,
+      };
+    }
+
     // 2. Fetch base branch HEAD SHA
     const baseRef = await this.githubRequest<{ object: { sha: string } }>(
       "GET",
@@ -171,10 +203,6 @@ export class GitHubApiPrClient implements GitOpsPrClient {
     );
 
     // 3. Create remediation branch
-    const safeDeployment = params.deployment.replace(/[^a-zA-Z0-9-]/g, "-");
-    const safeIncident = params.incidentId.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const branch = `sre/heal-${safeDeployment}-${safeIncident}`;
-
     await this.githubRequest("POST", `/repos/${this.repo}/git/refs`, {
       ref: `refs/heads/${branch}`,
       sha: baseRef.object.sha,

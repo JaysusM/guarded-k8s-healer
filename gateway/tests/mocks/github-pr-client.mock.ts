@@ -21,6 +21,7 @@ export interface MockGitHubPrClientOptions {
   repo?: string;
   token?: string | null;
   baseBranch?: string;
+  dryRun?: boolean;
   files?: Record<string, string>;
 }
 
@@ -189,6 +190,7 @@ export function createMockGitHubPrClient(
     token,
     repo,
     baseBranch,
+    dryRun: options.dryRun,
     fetchImpl: mockFetch,
   });
 

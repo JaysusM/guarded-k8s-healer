@@ -28,6 +28,7 @@ export const RemediationModeSchema = z.preprocess(upperString, z.nativeEnum(Reme
 export const GatewayConfigSchema = z.object({
   port: z.coerce.number().int().min(1).max(65535).default(8787),
   host: z.string().min(1).default("127.0.0.1"),
+  uiEnabled: z.boolean().default(false),
   kubectlContext: z.string().min(1).default("guarded-k8s-healer"),
   k8sInCluster: z.boolean().default(false),
   remediationMode: RemediationModeSchema.default(RemediationMode.GITOPS_PR),
@@ -37,6 +38,7 @@ export const GatewayConfigSchema = z.object({
     .regex(/^[^/]+\/[^/]+$/, "GITHUB_REPO must be in 'owner/repo' format")
     .optional(),
   githubBaseBranch: z.string().min(1).default("main"),
+  gitopsDryRun: z.boolean().default(false),
   iacWorkloadAllowlist: z.record(z.string(), z.string()).default({}),
   enforceLocalContext: z
     .string()
@@ -104,15 +106,20 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     iacWorkloadAllowlist = JSON.parse(env.IAC_WORKLOAD_MAP) as Record<string, string>;
   }
 
+  const gitopsDryRun = env.GITOPS_DRY_RUN === "true";
+  const uiEnabled = env.UI_ENABLED === "true";
+
   const parsed = GatewayConfigSchema.parse({
     port: env.GATEWAY_PORT,
     host: env.GATEWAY_HOST,
+    uiEnabled,
     kubectlContext: env.KUBECTL_CONTEXT,
     k8sInCluster,
     remediationMode: env.REMEDIATION_MODE,
     githubToken: env.GITHUB_TOKEN || undefined,
     githubRepo: env.GITHUB_REPO || undefined,
     githubBaseBranch: env.GITHUB_BASE_BRANCH,
+    gitopsDryRun,
     iacWorkloadAllowlist,
     enforceLocalContext: env.ENFORCE_LOCAL_CONTEXT,
     llmProvider: env.LLM_PROVIDER,

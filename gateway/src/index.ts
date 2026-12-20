@@ -13,13 +13,16 @@ const server = Bun.serve({
 
 console.log(
   `[guarded-k8s-healer] Gateway listening on http://${server.hostname}:${server.port} ` +
-    `(remediationMode=${config.remediationMode}, context=${config.kubectlContext}, llm=${config.llmProvider}, watcher=${config.watchEnabled})`,
+    `(remediationMode=${config.remediationMode}, context=${config.kubectlContext}, llm=${config.llmProvider}, watcher=${config.watchEnabled}, ui=${config.uiEnabled})`,
 );
 
 if (config.remediationMode === RemediationMode.GITOPS_PR && !app.gitopsPrClient?.isConfigured()) {
+  const reason = app.gitopsPrClient
+    ? app.gitopsPrClient.missingConfigReason()
+    : "GITHUB_REPO is not set.";
   console.error(
     `[guarded-k8s-healer] ERROR: REMEDIATION_MODE=${RemediationMode.GITOPS_PR} is active, but GitHub PR creation is not configured: ` +
-      `${app.gitopsPrClient?.missingConfigReason() ?? "GITHUB_REPO is not set."} Set GITHUB_TOKEN and GITHUB_REPO, or switch to REMEDIATION_MODE=${RemediationMode.LIVE_CLUSTER}.`,
+      `${reason} Set GITHUB_TOKEN and GITHUB_REPO, or switch to REMEDIATION_MODE=${RemediationMode.LIVE_CLUSTER}.`,
   );
 }
 

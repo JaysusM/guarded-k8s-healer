@@ -1,3 +1,4 @@
+import type * as https from "node:https";
 import * as k8s from "@kubernetes/client-node";
 import { K8S_LABELS } from "@contracts/constants";
 import { ContainerRuntimeState } from "@contracts/enums";
@@ -84,6 +85,57 @@ function normalizePod(pod: k8s.V1Pod, fallbackNamespace: string): PodStatusSumma
 }
 
 /**
+ * Bun-compatible HttpLibrary for @kubernetes/client-node.
+ * Bun's fetch ignores undici `dispatcher` TLS options; passing the KubeConfig's
+ * CA/client cert/key via Bun's native `tls` fetch option enables full TLS verification
+ * both in-cluster (/var/run/secrets/kubernetes.io/serviceaccount/ca.crt) and locally.
+ */
+class BunK8sHttpLibrary implements k8s.HttpLibrary {
+  constructor(private readonly kubeConfig: k8s.KubeConfig) {}
+
+  send(request: k8s.RequestContext): k8s.Observable<k8s.ResponseContext> {
+    const resultPromise = (async () => {
+      const httpsOptions: https.RequestOptions = {};
+      await this.kubeConfig.applyToHTTPSOptions(httpsOptions);
+
+      const tls: Record<string, unknown> = {};
+      if (httpsOptions.ca !== undefined) tls.ca = httpsOptions.ca;
+      if (httpsOptions.cert !== undefined) tls.cert = httpsOptions.cert;
+      if (httpsOptions.key !== undefined) tls.key = httpsOptions.key;
+      if (httpsOptions.passphrase !== undefined) tls.passphrase = httpsOptions.passphrase;
+      if (httpsOptions.rejectUnauthorized !== undefined) {
+        tls.rejectUnauthorized = httpsOptions.rejectUnauthorized;
+      }
+      if (httpsOptions.servername !== undefined) tls.serverName = httpsOptions.servername;
+
+      const fetchInit: RequestInit & { tls?: Record<string, unknown> } = {
+        method: request.getHttpMethod().toString(),
+        body: request.getBody() as RequestInit["body"],
+        headers: request.getHeaders(),
+        signal: request.getSignal(),
+        ...(Object.keys(tls).length > 0 ? { tls } : {}),
+      };
+
+      const resp = await fetch(request.getUrl(), fetchInit);
+      const headers: Record<string, string> = {};
+      resp.headers.forEach((value, name) => {
+        headers[name] = value;
+      });
+
+      const body: k8s.ResponseBody = {
+        text: () => resp.text(),
+        binary: async () => Buffer.from(await resp.arrayBuffer()),
+        stream: () => resp.body as ReadableStream<Uint8Array> | null,
+      };
+
+      return new k8s.ResponseContext(resp.status, headers, body);
+    })();
+
+    return new k8s.Observable(resultPromise);
+  }
+}
+
+/**
  * Native Kubernetes API client built on @kubernetes/client-node.
  * Zero kubectl binary or subprocess spawning required.
  * Supports both in-cluster ServiceAccount auth and local Minikube kubeconfig contexts.
@@ -137,16 +189,33 @@ export class K8sApiClient implements K8sClient {
     return kc;
   }
 
+  private makeBunCompatibleApiClient<T>(
+    apiClientType: new (configuration: k8s.Configuration) => T,
+  ): T {
+    const kc = this.ensureKubeConfig();
+    const cluster = kc.getCurrentCluster();
+    if (!cluster) {
+      throw new Error("No active Kubernetes cluster found in kubeconfig.");
+    }
+
+    const config = k8s.createConfiguration({
+      baseServer: new k8s.ServerConfiguration(cluster.server, {}),
+      authMethods: { default: kc },
+      httpApi: new BunK8sHttpLibrary(kc),
+    });
+    return new apiClientType(config);
+  }
+
   private get coreApi(): NonNullable<K8sApiClientOptions["coreApi"]> {
     if (!this.coreApiInstance) {
-      this.coreApiInstance = this.ensureKubeConfig().makeApiClient(k8s.CoreV1Api);
+      this.coreApiInstance = this.makeBunCompatibleApiClient(k8s.CoreV1Api);
     }
     return this.coreApiInstance;
   }
 
   private get appsApi(): NonNullable<K8sApiClientOptions["appsApi"]> {
     if (!this.appsApiInstance) {
-      this.appsApiInstance = this.ensureKubeConfig().makeApiClient(k8s.AppsV1Api);
+      this.appsApiInstance = this.makeBunCompatibleApiClient(k8s.AppsV1Api);
     }
     return this.appsApiInstance;
   }

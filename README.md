@@ -173,6 +173,7 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | :--- | :--- | :--- |
 | `GATEWAY_HOST` | `127.0.0.1` | Bind host for the gateway HTTP server. |
 | `GATEWAY_PORT` | `8787` | Bind port (`1`–`65535`) for the gateway HTTP server. |
+| `UI_ENABLED` | `false` | Serve the strictly read-only incident & judgement dashboard at `GET /` (disabled by default). |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -198,6 +199,7 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `GITHUB_TOKEN` | *(unset)* | Required when `REMEDIATION_MODE=GITOPS_PR`. Fine-grained PAT with `Contents: Read and write` and `Pull requests: Read and write`. |
 | `GITHUB_REPO` | *(inferred locally from `git origin`)* | Target GitHub repository in `owner/repo` format. Required in-cluster when `REMEDIATION_MODE=GITOPS_PR`. |
 | `GITHUB_BASE_BRANCH` | `main` | Base branch used for GitOps remediation Pull Requests. |
+| `GITOPS_DRY_RUN` | `false` | When `true`, fetches the Terraform file and logs/returns the exact HCL diff without pushing a branch or opening a GitHub PR (`GITHUB_TOKEN` optional for public repos). |
 
 #### Pod Watcher
 
@@ -213,10 +215,71 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | Variable | Default | Description |
 | :--- | :--- | :--- |
 | `LLM_PROVIDER` | `MOCK` | Diagnostic provider: `MOCK`, `OPENAI`, `ANTHROPIC`, or `GOOGLE`. |
-| `LLM_MODEL` | *(provider default)* | Optional model ID override for the selected provider. |
+| `LLM_MODEL` | *(provider default)* | Optional model ID override (defaults: `gpt-6-luna`, `claude-haiku-5-5`, `gemini-helium`). |
 | `OPENAI_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=OPENAI`. |
 | `ANTHROPIC_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=ANTHROPIC`. |
 | `GOOGLE_GENERATIVE_AI_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=GOOGLE`. |
+
+### Helm Chart Deployment (`charts/guarded-k8s-healer/`)
+
+Deploy the gateway into any Kubernetes cluster using the Helm chart with optional automatic `ServiceAccount` and least-privilege `RBAC` provisioning:
+
+```bash
+# 1. Create a Secret for GITHUB_TOKEN (and optional LLM API key) — recommended for GitOps
+kubectl create namespace sre-gateway
+kubectl -n sre-gateway create secret generic guarded-k8s-healer-secrets \
+  --from-literal=GITHUB_TOKEN="ghp_your_token"
+
+# 2. Install from the published OCI chart (or use ./charts/guarded-k8s-healer locally)
+helm upgrade --install guarded-k8s-healer oci://ghcr.io/jaysusm/charts/guarded-k8s-healer \
+  --namespace sre-gateway \
+  --set gitops.githubRepo="your-org/your-infra-repo" \
+  --set "policy.allowedNamespaces={app}" \
+  --set "policy.protectedNamespaces={payments-prod}" \
+  --set secrets.existingSecret="guarded-k8s-healer-secrets"
+```
+
+To bring your own pre-existing ServiceAccount (and optionally manage RBAC externally):
+
+```bash
+helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
+  --namespace sre-gateway \
+  --set serviceAccount.create=false \
+  --set serviceAccount.name="my-existing-sa" \
+  --set rbac.create=false \
+  --set gitops.githubRepo="your-org/your-infra-repo"
+```
+
+#### Key Helm Chart Values (`charts/guarded-k8s-healer/values.yaml`)
+
+| Value | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `serviceAccount.create` | `bool` | `true` | Automatically create a Kubernetes `ServiceAccount` for the gateway. |
+| `serviceAccount.name` | `string` | `""` | Custom ServiceAccount name (generated from release fullname if `create=true`, or `"default"` if `create=false`). |
+| `serviceAccount.annotations` | `object` | `{}` | Optional ServiceAccount annotations (e.g., IRSA or GKE Workload Identity). |
+| `serviceAccount.automountServiceAccountToken` | `bool` | `true` | Mount the ServiceAccount API token into the pod for in-cluster Kubernetes API access. |
+| `rbac.create` | `bool` | `true` | Automatically create least-privilege `ClusterRole` (namespaces) and per-namespace `Role`/`RoleBinding` manifests. |
+| `rbac.enableLiveWrite` | `bool` | `false` | Opt-in bounded write RBAC (`deployments` `patch`/`update`) strictly in `policy.allowedNamespaces`. |
+| `policy.allowedNamespaces` | `list(string)` | `[]` | Allowlisted namespaces eligible for auto-healing (fail-closed when empty). |
+| `policy.protectedNamespaces` | `list(string)` | `[]` | Protected namespaces monitored read-only for immediate HITL escalation (release & system namespaces always included). |
+| `policy.minCpuMillicores` / `maxCpuMillicores` | `int` | `10` / `500` | Bounded CPU millicore ceilings for resource patches. |
+| `policy.minMemoryMi` / `maxMemoryMi` | `int` | `32` / `512` | Bounded memory MiB ceilings for resource patches. |
+| `policy.minConfidenceForAutoHeal` | `number` | `0.75` | Minimum LLM confidence required for `AUTO_HEAL`. |
+| `remediation.mode` | `string` | `"GITOPS_PR"` | `"GITOPS_PR"` (zero live cluster mutation) or `"LIVE_CLUSTER"`. |
+| `gitops.githubRepo` | `string` | `""` | Target GitHub repo (`owner/repo`). Required when `remediation.mode=GITOPS_PR`. |
+| `gitops.baseBranch` | `string` | `"main"` | Base branch for remediation PRs. |
+| `gitops.dryRun` | `bool` | `false` | Compute and log Terraform PR diffs without pushing branches or opening GitHub PRs. |
+| `gitops.iacWorkloadMap` | `object` | `{}` | Allowlist mapping `"<namespace>/<deployment>"` to repo-relative `"*.deployment.tf"` paths. |
+| `watcher.enabled` | `bool` | `true` | Enable the background Kubernetes pod failure watcher. |
+| `watcher.namespaces` | `list(string)` | `[]` | Namespaces to poll (defaults to `policy.allowedNamespaces + policy.protectedNamespaces`). |
+| `watcher.pollIntervalMs` / `cooldownMs` | `int` | `5000` / `60000` | Watcher polling interval and per-incident deduplication cooldown. |
+| `llm.provider` / `llm.model` | `string` | `"MOCK"` / `""` | LLM provider (`MOCK`, `OPENAI`, `ANTHROPIC`, `GOOGLE`) and optional model override. |
+| `secrets.existingSecret` | `string` | `""` | Pre-existing Kubernetes Secret containing `GITHUB_TOKEN` and/or LLM API key (recommended). |
+| `secrets.githubToken` | `string` | `""` | Inline `GITHUB_TOKEN` (used only if `existingSecret` is empty). |
+| `secrets.llmApiKeyEnvName` / `secrets.llmApiKey` | `string` | `""` / `""` | Inline LLM API key env name and value (used only if `existingSecret` is empty). |
+| `image.repository` / `tag` / `pullPolicy` | `string` | `ghcr.io/jaysusm/guarded-k8s-healer-gateway` / `""` (`Chart.appVersion`) / `IfNotPresent` | Gateway container image settings. |
+| `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
+| `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |
 
 ### Gateway Deployment Terraform Variables (`deploy/terraform/`)
 
@@ -233,8 +296,10 @@ Used when deploying the gateway and its least-privilege RBAC into a cluster via 
 | `policy_min_memory_mi` | `number` | `32` | Minimum memory (MiB) allowed in resource patches. |
 | `policy_max_memory_mi` | `number` | `512` | Maximum memory (MiB) allowed in resource patches. |
 | `remediation_mode` | `string` | `"GITOPS_PR"` | Remediation mode: `"GITOPS_PR"` or `"LIVE_CLUSTER"`. |
+| `ui_enabled` | `bool` | `false` | Enable the read-only incident & judgement web dashboard at `GET /`. |
 | `enable_live_write_rbac` | `bool` | `false` | Opt-in flag to bind deployment `patch`/`update` RBAC strictly in `allowed_namespaces`. |
 | `github_base_branch` | `string` | `"main"` | Base branch for automated Terraform remediation PRs. |
+| `gitops_dry_run` | `bool` | `false` | Compute and log Terraform PR diffs without pushing branches or opening GitHub PRs. |
 | `github_token` | `string` (sensitive) | `""` | Fine-grained GitHub PAT stored in the gateway Kubernetes Secret when non-empty. |
 | `llm_provider` | `string` | `"MOCK"` | Diagnostic LLM provider: `"MOCK"`, `"OPENAI"`, `"ANTHROPIC"`, or `"GOOGLE"`. |
 | `llm_api_key_env_name` | `string` | `""` | Env var name for the LLM API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY`). |
@@ -274,6 +339,7 @@ Used by `mise run deploy-sandbox` to provision the local chaos workloads:
 
 ```text
 guarded-k8s-healer/
+├── .github/workflows/                      # CI validation and GHCR multi-arch image + OCI Helm release
 ├── AGENTS.md                               # Architectural invariants & AI coding agent guardrails
 ├── mise.toml                               # Pinned toolchain versions, env, and sandbox/chaos tasks
 ├── sandbox/                                # Reproducible local K8s chaos environment
@@ -291,6 +357,10 @@ guarded-k8s-healer/
 │       ├── bad-image.sh
 │       ├── db-crash.sh
 │       └── prompt-injection-log.sh
+├── charts/
+│   └── guarded-k8s-healer/                 # Helm chart (optional ServiceAccount, RBAC, ConfigMap, Secret, Deployment)
+├── deploy/
+│   └── terraform/                          # Terraform deployment option for gateway + least-privilege RBAC
 ├── gateway/                                # Guarded SRE gateway workspace (TypeScript + Bun)
 ├── evals/                                  # Deterministic policy & adversarial prompt-injection evals
 └── docs/                                   # Deep-dive architecture & operational ROI documentation

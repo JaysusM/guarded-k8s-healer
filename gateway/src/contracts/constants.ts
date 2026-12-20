@@ -5,9 +5,9 @@ import { LlmProvider } from "@contracts/enums";
  * Override at runtime via the LLM_MODEL environment variable.
  */
 export const DEFAULT_LLM_MODELS: Record<Exclude<LlmProvider, LlmProvider.MOCK>, string> = {
-  [LlmProvider.OPENAI]: "gpt-4o-mini",
-  [LlmProvider.ANTHROPIC]: "claude-3-5-haiku-latest",
-  [LlmProvider.GOOGLE]: "gemini-2.0-flash",
+  [LlmProvider.OPENAI]: "gpt-6-luna",
+  [LlmProvider.ANTHROPIC]: "claude-haiku-5-5",
+  [LlmProvider.GOOGLE]: "gemini-helium",
 };
 
 /**

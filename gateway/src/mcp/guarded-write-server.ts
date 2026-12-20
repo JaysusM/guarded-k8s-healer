@@ -363,7 +363,10 @@ export function createGuardedWriteMcpServer(
           failureClass,
         });
 
-        if (outcome.status === WriteOperationCode.PR_CREATED) {
+        if (
+          outcome.status === WriteOperationCode.PR_CREATED ||
+          outcome.status === WriteOperationCode.PR_DRY_RUN
+        ) {
           return writeResultResponse({
             ok: true,
             action: RemediationActionType.PROPOSE_TERRAFORM_PR,
@@ -371,7 +374,7 @@ export function createGuardedWriteMcpServer(
             deployment,
             message: outcome.message,
             policyVerified: true,
-            code: WriteOperationCode.PR_CREATED,
+            code: outcome.status,
             pr: outcome.pr,
           });
         }

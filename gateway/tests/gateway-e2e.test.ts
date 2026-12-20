@@ -274,8 +274,39 @@ describe("Guarded SRE Gateway End-to-End", () => {
 
     const res = await activeApp.fetch(new Request("http://localhost/health"));
     expect(res.status).toBe(200);
-    const body = (await res.json()) as { status: string; protectedNamespaces: string[] };
+    const body = (await res.json()) as {
+      status: string;
+      uiEnabled: boolean;
+      protectedNamespaces: string[];
+    };
     expect(body.status).toBe("ok");
+    expect(body.uiEnabled).toBe(false);
     expect(body.protectedNamespaces).toContain("payments-prod");
+  });
+
+  test("Read-only Web UI is disabled by default (404) and served when UI_ENABLED=true", async () => {
+    const k8s = createMockK8sClient();
+    activeApp = await createGatewayApp({
+      config: loadConfig({ ...TEST_POLICY_ENV, LLM_PROVIDER: "mock" }),
+      k8s,
+    });
+
+    const disabledRes = await activeApp.fetch(new Request("http://localhost/"));
+    expect(disabledRes.status).toBe(404);
+    await activeApp.close();
+
+    activeApp = await createGatewayApp({
+      config: loadConfig({ ...TEST_POLICY_ENV, LLM_PROVIDER: "mock", UI_ENABLED: "true" }),
+      k8s,
+    });
+
+    const enabledRes = await activeApp.fetch(new Request("http://localhost/"));
+    expect(enabledRes.status).toBe(200);
+    expect(enabledRes.headers.get("content-type")).toContain("text/html");
+    expect(enabledRes.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+    const html = await enabledRes.text();
+    expect(html).toContain("Guarded SRE Gateway");
+    expect(html).toContain("READ-ONLY");
+    expect(html).toContain("Policy Interlock Pipeline");
   });
 });

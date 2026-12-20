@@ -39,6 +39,11 @@ export type CreateRemediationPrOutcome =
       message: string;
     }
   | {
+      status: WriteOperationCode.PR_DRY_RUN;
+      pr: GitOpsPrMetadata;
+      message: string;
+    }
+  | {
       status: WriteOperationCode.NO_DIFF_NEEDED;
       message: string;
     }
@@ -57,6 +62,7 @@ export interface GitHubApiPrClientOptions {
   token?: string;
   repo: string;
   baseBranch?: string;
+  dryRun?: boolean;
   apiBaseUrl?: string;
   fetchImpl?: typeof fetch;
 }

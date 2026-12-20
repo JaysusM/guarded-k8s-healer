@@ -28,6 +28,7 @@
       "@orchestrator/*": ["./src/orchestrator/*"],
       "@policy/*": ["./src/policy/*"],
       "@security/*": ["./src/security/*"],
+      "@ui/*": ["./src/ui/*"],
       "@watcher/*": ["./src/watcher/*"]
     }
   },

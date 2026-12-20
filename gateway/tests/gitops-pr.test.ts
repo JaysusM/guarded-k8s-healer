@@ -277,4 +277,47 @@ describe("GitOps Terraform PR Remediation", () => {
     expect(mockGitHub.requests.map((c) => c.method)).toEqual(["GET", "GET", "POST", "PUT", "POST"]);
     expect(mockGitHub.requests.every((c) => c.auth === "Bearer ghp_test_token_123")).toBe(true);
   });
+
+  test("GITOPS_DRY_RUN=true computes HCL diff without GITHUB_TOKEN and performs zero GitHub writes", async () => {
+    const k8s = createMockK8sClient();
+    const dryRunGitHub = createMockGitHubPrClient({ token: null, dryRun: true });
+
+    activeApp = await createGatewayApp({
+      config: loadConfig({
+        ...TEST_POLICY_ENV,
+        LLM_PROVIDER: LlmProvider.MOCK,
+        GITOPS_DRY_RUN: "true",
+      }),
+      k8s,
+      gitopsPrClient: dryRunGitHub.client,
+    });
+
+    const healthRes = await activeApp.fetch(new Request("http://localhost/health"));
+    const health = (await healthRes.json()) as {
+      gitops: { configured: boolean; dryRun: boolean; missingConfigReason: string | null };
+    };
+    expect(health.gitops.configured).toBe(true);
+    expect(health.gitops.dryRun).toBe(true);
+    expect(health.gitops.missingConfigReason).toBeNull();
+
+    const res = await postIncident(activeApp, {
+      namespace: "app",
+      deployment: "api-service",
+      reason: "OOMKilled",
+      severity: "high",
+    });
+
+    expect(res.status).toBe(200);
+    const report = IncidentReportSchema.parse(await res.json());
+    expect(report.verdict).toBe(DecisionVerdict.AUTO_HEAL);
+    expect(report.writeResult?.ok).toBe(true);
+    expect(report.writeResult?.code).toBe(WriteOperationCode.PR_DRY_RUN);
+    expect(report.writeResult?.pr?.dryRun).toBe(true);
+    expect(report.writeResult?.pr?.diff).toContain('+              memory = "128Mi"');
+
+    // Only a single read-only GET to fetch the file; ZERO POST/PUT writes, ZERO cluster mutations!
+    expect(dryRunGitHub.requests.map((r) => r.method)).toEqual(["GET"]);
+    expect(dryRunGitHub.createdPrs).toHaveLength(0);
+    expect(k8s.mutations).toHaveLength(0);
+  });
 });

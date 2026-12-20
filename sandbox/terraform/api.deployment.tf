@@ -48,7 +48,7 @@ resource "kubernetes_deployment_v1" "api_service" {
           resources {
             requests = {
               cpu    = "25m"
-              memory = "32Mi"
+              memory = "64Mi"
             }
             limits = {
               cpu    = "100m"

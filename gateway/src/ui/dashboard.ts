@@ -1359,7 +1359,7 @@ export function renderDashboardHtml(): string {
       if (code === "PR_DRY_RUN") {
         return '<span class="placard placard-warn">PR_DRY_RUN</span>';
       }
-      if (code === "PR_CREATED" || code === "APPLIED") {
+      if (code === "PR_CREATED" || code === "PR_ALREADY_OPEN" || code === "APPLIED") {
         return '<span class="placard placard-heal">' + escapeHtml(code) + "</span>";
       }
       return '<span class="placard placard-warn">' + escapeHtml(code) + "</span>";
@@ -1435,11 +1435,16 @@ export function renderDashboardHtml(): string {
 
     if (inc.writeResult) {
       const code = inc.writeResult.code;
-      const cls = code === "PR_CREATED" || code === "APPLIED" ? "pass" : code === "PR_DRY_RUN" ? "warn" : "stop";
+      const cls =
+        code === "PR_CREATED" || code === "PR_ALREADY_OPEN" || code === "APPLIED"
+          ? "pass"
+          : code === "PR_DRY_RUN"
+            ? "warn"
+            : "stop";
       const shortStatus =
         code === "PR_DRY_RUN"
           ? "DRY RUN"
-          : code === "PR_CREATED"
+          : code === "PR_CREATED" || code === "PR_ALREADY_OPEN"
             ? "PR OPEN"
             : code;
       stages.push({ label: "6. ACTION", status: shortStatus, cls });
@@ -1772,7 +1777,7 @@ export function renderDashboardHtml(): string {
       const wr = inc.writeResult;
       const pr = wr.pr;
       const badgeCls =
-        wr.code === "PR_CREATED" || wr.code === "APPLIED"
+        wr.code === "PR_CREATED" || wr.code === "PR_ALREADY_OPEN" || wr.code === "APPLIED"
           ? "placard-heal"
           : wr.code === "PR_DRY_RUN"
             ? "placard-warn"

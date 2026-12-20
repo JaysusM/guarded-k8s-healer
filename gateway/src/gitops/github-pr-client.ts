@@ -174,7 +174,33 @@ export class GitHubApiPrClient implements GitOpsPrClient {
 
     const safeDeployment = params.deployment.replace(/[^a-zA-Z0-9-]/g, "-");
     const safeIncident = params.incidentId.replace(/[^a-zA-Z0-9_-]/g, "-");
-    const branch = `sre/heal-${safeDeployment}-${safeIncident}`;
+    const branchPrefix = `sre/heal-${safeDeployment}-`;
+    const branch = `${branchPrefix}${safeIncident}`;
+
+    // 2. Check if an open remediation PR already exists for this deployment (prevents duplicate PRs)
+    const openPrs = await this.githubRequest<
+      Array<{ number: number; html_url: string; head?: { ref?: string } }>
+    >(
+      "GET",
+      `/repos/${this.repo}/pulls?state=open&base=${encodeURIComponent(this.baseBranch)}&per_page=100`,
+    );
+    const existingPr = openPrs.find((item) => item.head?.ref?.startsWith(branchPrefix));
+    if (existingPr) {
+      const existingBranch = existingPr.head?.ref ?? branchPrefix;
+      const pr: GitOpsPrMetadata = {
+        prNumber: existingPr.number,
+        prUrl: existingPr.html_url,
+        branch: existingBranch,
+        baseBranch: this.baseBranch,
+        filePath: params.filePath,
+        diff: patched.diff,
+      };
+      return {
+        status: WriteOperationCode.PR_ALREADY_OPEN,
+        pr,
+        message: `Remediation PR #${pr.prNumber} (${pr.prUrl}) is already open on branch '${existingBranch}' for '${params.namespace}/${params.deployment}'; skipped creating a duplicate PR.`,
+      };
+    }
 
     if (this.dryRun) {
       const pr: GitOpsPrMetadata = {
@@ -196,7 +222,7 @@ export class GitHubApiPrClient implements GitOpsPrClient {
       };
     }
 
-    // 2. Fetch base branch HEAD SHA
+    // 3. Fetch base branch HEAD SHA
     const baseRef = await this.githubRequest<{ object: { sha: string } }>(
       "GET",
       `/repos/${this.repo}/git/ref/heads/${encodeURIComponent(this.baseBranch)}`,

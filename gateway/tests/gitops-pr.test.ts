@@ -274,7 +274,14 @@ describe("GitOps Terraform PR Remediation", () => {
       expect(outcome.pr.prUrl).toBe("https://github.com/test-org/test-repo/pull/1");
       expect(outcome.pr.branch).toBe("sre/heal-api-service-inc_01");
     }
-    expect(mockGitHub.requests.map((c) => c.method)).toEqual(["GET", "GET", "POST", "PUT", "POST"]);
+    expect(mockGitHub.requests.map((c) => c.method)).toEqual([
+      "GET",
+      "GET",
+      "GET",
+      "POST",
+      "PUT",
+      "POST",
+    ]);
     expect(mockGitHub.requests.every((c) => c.auth === "Bearer ghp_test_token_123")).toBe(true);
   });
 
@@ -315,9 +322,57 @@ describe("GitOps Terraform PR Remediation", () => {
     expect(report.writeResult?.pr?.dryRun).toBe(true);
     expect(report.writeResult?.pr?.diff).toContain('+              memory = "128Mi"');
 
-    // Only a single read-only GET to fetch the file; ZERO POST/PUT writes, ZERO cluster mutations!
-    expect(dryRunGitHub.requests.map((r) => r.method)).toEqual(["GET"]);
+    // Read-only GETs (file contents + open PR dedup check); ZERO POST/PUT writes, ZERO cluster mutations!
+    expect(dryRunGitHub.requests.map((r) => r.method)).toEqual(["GET", "GET"]);
     expect(dryRunGitHub.createdPrs).toHaveLength(0);
+    expect(k8s.mutations).toHaveLength(0);
+  });
+
+  test("returns PR_ALREADY_OPEN and creates zero duplicate PRs when an open remediation PR already exists", async () => {
+    const k8s = createMockK8sClient();
+    const mockGitHub = createMockGitHubPrClient();
+
+    activeApp = await createGatewayApp({
+      config: loadConfig({ ...TEST_POLICY_ENV, LLM_PROVIDER: LlmProvider.MOCK }),
+      k8s,
+      gitopsPrClient: mockGitHub.client,
+    });
+
+    // First incident opens PR #1
+    const firstRes = await postIncident(activeApp, {
+      namespace: "app",
+      deployment: "api-service",
+      reason: "OOMKilled",
+      severity: "high",
+    });
+    expect(firstRes.status).toBe(200);
+    const firstReport = IncidentReportSchema.parse(await firstRes.json());
+    expect(firstReport.verdict).toBe(DecisionVerdict.AUTO_HEAL);
+    expect(firstReport.writeResult?.code).toBe(WriteOperationCode.PR_CREATED);
+    expect(firstReport.writeResult?.pr?.prNumber).toBe(1);
+    expect(mockGitHub.createdPrs).toHaveLength(1);
+
+    const requestCountAfterFirst = mockGitHub.requests.length;
+
+    // Second incident for the same workload while PR #1 is still open (e.g. after a gateway restart)
+    const secondRes = await postIncident(activeApp, {
+      namespace: "app",
+      deployment: "api-service",
+      reason: "OOMKilled",
+      severity: "high",
+    });
+    expect(secondRes.status).toBe(200);
+    const secondReport = IncidentReportSchema.parse(await secondRes.json());
+    expect(secondReport.verdict).toBe(DecisionVerdict.AUTO_HEAL);
+    expect(secondReport.writeResult?.ok).toBe(true);
+    expect(secondReport.writeResult?.code).toBe(WriteOperationCode.PR_ALREADY_OPEN);
+    expect(secondReport.writeResult?.pr?.prNumber).toBe(1);
+    expect(secondReport.writeResult?.pr?.prUrl).toBe("https://github.com/test-org/test-repo/pull/1");
+
+    // Still only 1 PR created; second incident performed only read-only GETs
+    expect(mockGitHub.createdPrs).toHaveLength(1);
+    const secondIncidentRequests = mockGitHub.requests.slice(requestCountAfterFirst);
+    expect(secondIncidentRequests.map((r) => r.method)).toEqual(["GET", "GET"]);
     expect(k8s.mutations).toHaveLength(0);
   });
 });

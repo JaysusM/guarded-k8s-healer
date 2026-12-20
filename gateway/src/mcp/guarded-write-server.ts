@@ -365,6 +365,7 @@ export function createGuardedWriteMcpServer(
 
         if (
           outcome.status === WriteOperationCode.PR_CREATED ||
+          outcome.status === WriteOperationCode.PR_ALREADY_OPEN ||
           outcome.status === WriteOperationCode.PR_DRY_RUN
         ) {
           return writeResultResponse({

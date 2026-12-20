@@ -5,6 +5,7 @@ import {
   DecisionVerdict,
   LlmProvider,
   RemediationMode,
+  WriteOperationCode,
 } from "@contracts/enums";
 import { DeterministicMockDiagnoser } from "@diagnosis/llm-diagnoser";
 import { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
@@ -12,6 +13,7 @@ import { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
 import { IncidentOrchestrator } from "@orchestrator/incident-orchestrator";
 import { createGatewayApp, type GatewayApp } from "@/server";
 import { PodWatcher, resolveDeploymentName } from "@watcher/pod-watcher";
+import { createMockGitHubPrClient } from "./mocks/github-pr-client.mock";
 import { createMockK8sClient } from "./mocks/k8s-client.mock";
 import { TEST_POLICY_CONFIG, TEST_POLICY_ENV } from "./mocks/policy-config.mock";
 
@@ -229,5 +231,95 @@ describe("Kubernetes Pod Watcher", () => {
     ]);
     expect(errors).toHaveLength(1);
     expect(errors[0]).toContain("Missing Kubernetes permissions to check pods in namespace 'payments-prod'");
+  });
+
+  test("suppresses repeated GITOPS_PR triggers past cooldown until the workload recovers", async () => {
+    const k8s = createMockK8sClient();
+    const mockGitHub = createMockGitHubPrClient();
+    activeToolkit = await GuardedMcpToolkit.create(k8s, TEST_POLICY_CONFIG, mockGitHub.client);
+    const store = new IncidentAndEscalationStore();
+    const orchestrator = new IncidentOrchestrator({
+      k8sRead: k8s,
+      mcpToolkit: activeToolkit,
+      diagnoser: new DeterministicMockDiagnoser(),
+      store,
+      policyConfig: TEST_POLICY_CONFIG,
+      remediationMode: RemediationMode.GITOPS_PR,
+    });
+
+    let currentTime = 2_000_000;
+    const watcher = new PodWatcher({
+      k8sRead: k8s,
+      orchestrator,
+      watchNamespaces: ["app"],
+      protectedNamespaces: ["payments-prod"],
+      cooldownMs: 60_000,
+      now: () => currentTime,
+      logger: silentLogger,
+    });
+
+    // Limit app pods to api-service to isolate episode dedup behavior
+    delete k8s.state.pods["app/worker-service"];
+    delete k8s.state.pods["app/prompt-injection-canary"];
+
+    // First scan opens PR #1
+    const firstReports = await watcher.scanOnce();
+    expect(firstReports).toHaveLength(1);
+    expect(firstReports[0]?.writeResult?.code).toBe(WriteOperationCode.PR_CREATED);
+    expect(mockGitHub.createdPrs).toHaveLength(1);
+
+    // Advance far past cooldown (10 minutes) while pod is still OOMKilled -> still suppressed!
+    currentTime += 600_000;
+    const suppressedReports = await watcher.scanOnce();
+    expect(suppressedReports).toHaveLength(0);
+    expect(mockGitHub.createdPrs).toHaveLength(1);
+
+    // Workload recovers to healthy -> clears active PR episode
+    k8s.state.pods["app/api-service"] = [
+      {
+        name: "api-service-healthy-01",
+        namespace: "app",
+        phase: "Running",
+        labels: { "app.kubernetes.io/name": "api-service", "policy/auto-heal": "true" },
+        containers: [
+          {
+            name: "api",
+            image: "nginx:1.27-alpine",
+            ready: true,
+            restartCount: 0,
+            state: ContainerRuntimeState.RUNNING,
+          },
+        ],
+      },
+    ];
+    currentTime += 5_000;
+    expect(await watcher.scanOnce()).toHaveLength(0);
+
+    // New OOMKill episode after recovery triggers again (and sees PR #1 is still open on GitHub)
+    k8s.state.pods["app/api-service"] = [
+      {
+        name: "api-service-oom-02",
+        namespace: "app",
+        phase: "Running",
+        labels: { "app.kubernetes.io/name": "api-service", "policy/auto-heal": "true" },
+        containers: [
+          {
+            name: "api",
+            image: "nginx:1.27-alpine",
+            ready: false,
+            restartCount: 1,
+            state: ContainerRuntimeState.WAITING,
+            reason: "CrashLoopBackOff",
+            exitCode: 137,
+            lastTerminationReason: "OOMKilled",
+          },
+        ],
+      },
+    ];
+    currentTime += 5_000;
+    const recurrenceReports = await watcher.scanOnce();
+    expect(recurrenceReports).toHaveLength(1);
+    expect(recurrenceReports[0]?.writeResult?.code).toBe(WriteOperationCode.PR_ALREADY_OPEN);
+    expect(mockGitHub.createdPrs).toHaveLength(1);
   });
 });

@@ -39,6 +39,11 @@ export type CreateRemediationPrOutcome =
       message: string;
     }
   | {
+      status: WriteOperationCode.PR_ALREADY_OPEN;
+      pr: GitOpsPrMetadata;
+      message: string;
+    }
+  | {
       status: WriteOperationCode.PR_DRY_RUN;
       pr: GitOpsPrMetadata;
       message: string;

@@ -128,6 +128,21 @@ export function createMockGitHubPrClient(
       );
     }
 
+    if (method === "GET" && url.includes(`/repos/${repo}/pulls`)) {
+      const parsed = new URL(url);
+      const baseFilter = parsed.searchParams.get("base");
+      const matching = createdPrs
+        .filter((pr) => !baseFilter || pr.baseBranch === baseFilter)
+        .map((pr) => ({
+          number: pr.prNumber,
+          html_url: pr.prUrl,
+          head: { ref: pr.branch },
+          base: { ref: pr.baseBranch },
+          state: "open",
+        }));
+      return new Response(JSON.stringify(matching), { status: 200 });
+    }
+
     if (method === "GET" && url.includes(`/repos/${repo}/git/ref/heads/${encodeURIComponent(baseBranch)}`)) {
       return new Response(JSON.stringify({ object: { sha: "base_commit_sha_456" } }), {
         status: 200,

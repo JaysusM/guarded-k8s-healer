@@ -1,5 +1,5 @@
 import { K8S_LABELS } from "@contracts/constants";
-import { ContainerRuntimeState, IncidentSeverity } from "@contracts/enums";
+import { ContainerRuntimeState, IncidentSeverity, WriteOperationCode } from "@contracts/enums";
 import type { IncidentReport, IncidentWebhook } from "@contracts/incident";
 import type { ContainerStatus, PodStatusSummary } from "@contracts/k8s";
 import type { K8sReadClient } from "@k8s/k8s-client";
@@ -121,6 +121,7 @@ export class PodWatcher {
   private scanning = false;
   private readonly inFlight = new Set<string>();
   private readonly cooldownUntil = new Map<string, number>();
+  private readonly activePrEpisodes = new Set<string>();
 
   private scansCompleted = 0;
   private incidentsTriggered = 0;
@@ -182,6 +183,11 @@ export class PodWatcher {
         this.cooldownUntil.delete(key);
       }
     }
+    for (const key of this.activePrEpisodes) {
+      if (key.startsWith(prefix)) {
+        this.activePrEpisodes.delete(key);
+      }
+    }
   }
 
   async scanOnce(): Promise<IncidentReport[]> {
@@ -236,6 +242,9 @@ export class PodWatcher {
           }
 
           const dedupKey = `${deploymentKey}:${detected.reason}`;
+          if (this.activePrEpisodes.has(dedupKey)) {
+            continue;
+          }
           const expiresAt = this.cooldownUntil.get(dedupKey);
           if (expiresAt !== undefined && currentTime < expiresAt) {
             continue;
@@ -264,6 +273,15 @@ export class PodWatcher {
             const report = await this.orchestrator.handleIncident(payload);
             this.incidentsTriggered += 1;
             reports.push(report);
+
+            const writeCode = report.writeResult?.code;
+            if (
+              writeCode === WriteOperationCode.PR_CREATED ||
+              writeCode === WriteOperationCode.PR_ALREADY_OPEN ||
+              writeCode === WriteOperationCode.PR_DRY_RUN
+            ) {
+              this.activePrEpisodes.add(dedupKey);
+            }
 
             this.logger.info(
               `[watcher] ${deploymentKey} resolved as ${report.verdict}` +

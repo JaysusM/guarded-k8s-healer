@@ -1,0 +1,35 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "lib": ["ES2022"],
+    "types": ["bun-types"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": false,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "noEmit": true,
+    "paths": {
+      "@/*": ["./src/*"],
+      "@contracts/*": ["./src/contracts/*"],
+      "@diagnosis/*": ["./src/diagnosis/*"],
+      "@gitops/*": ["./src/gitops/*"],
+      "@human-in-the-loop/*": ["./src/human-in-the-loop/*"],
+      "@k8s/*": ["./src/k8s/*"],
+      "@mcp/*": ["./src/mcp/*"],
+      "@orchestrator/*": ["./src/orchestrator/*"],
+      "@policy/*": ["./src/policy/*"],
+      "@security/*": ["./src/security/*"],
+      "@watcher/*": ["./src/watcher/*"]
+    }
+  },
+  "include": ["src/**/*.ts", "tests/**/*.ts"]
+}

@@ -1,0 +1,105 @@
+/**
+ * Unified domain enums for the Guarded SRE Gateway.
+ * All enum values use consistent SCREAMING_SNAKE_CASE matching the AGENTS.md verdict contract.
+ * External wire/protocol constants (Kubernetes labels, MCP tool IDs, default LLM models) live in constants.ts.
+ */
+
+export enum RemediationMode {
+  GITOPS_PR = "GITOPS_PR",
+  LIVE_CLUSTER = "LIVE_CLUSTER",
+}
+
+export enum LlmProvider {
+  MOCK = "MOCK",
+  OPENAI = "OPENAI",
+  ANTHROPIC = "ANTHROPIC",
+  GOOGLE = "GOOGLE",
+}
+
+export enum DecisionVerdict {
+  AUTO_HEAL = "AUTO_HEAL",
+  ESCALATE = "ESCALATE",
+  UNRESOLVABLE = "UNRESOLVABLE",
+}
+
+export enum IncidentSeverity {
+  LOW = "LOW",
+  MEDIUM = "MEDIUM",
+  HIGH = "HIGH",
+  CRITICAL = "CRITICAL",
+}
+
+export enum PolicyVerdict {
+  ALLOW_DIAGNOSIS = "ALLOW_DIAGNOSIS",
+  ESCALATE = "ESCALATE",
+}
+
+export enum PolicyViolationCode {
+  PROTECTED_NAMESPACE = "PROTECTED_NAMESPACE",
+  PROTECTED_LABEL = "PROTECTED_LABEL",
+  NAMESPACE_NOT_ALLOWLISTED = "NAMESPACE_NOT_ALLOWLISTED",
+  AUTO_HEAL_NOT_ENABLED = "AUTO_HEAL_NOT_ENABLED",
+  RESOURCE_BOUNDS_EXCEEDED = "RESOURCE_BOUNDS_EXCEEDED",
+  SCOPE_MISMATCH = "SCOPE_MISMATCH",
+}
+
+export enum RemediationActionType {
+  ROLLOUT_RESTART = "ROLLOUT_RESTART",
+  ROLLOUT_UNDO = "ROLLOUT_UNDO",
+  PATCH_DEPLOYMENT_RESOURCES = "PATCH_DEPLOYMENT_RESOURCES",
+  PROPOSE_TERRAFORM_PR = "PROPOSE_TERRAFORM_PR",
+}
+
+export enum WriteOperationCode {
+  APPLIED = "APPLIED",
+  PR_CREATED = "PR_CREATED",
+  NO_DIFF_NEEDED = "NO_DIFF_NEEDED",
+  POLICY_VIOLATION = "POLICY_VIOLATION",
+  BOUNDS_VIOLATION = "BOUNDS_VIOLATION",
+  CONFIG_ERROR = "CONFIG_ERROR",
+  K8S_ERROR = "K8S_ERROR",
+  GITOPS_ERROR = "GITOPS_ERROR",
+}
+
+export enum FailureClass {
+  OOM_KILLED = "OOM_KILLED",
+  IMAGE_PULL_BACKOFF = "IMAGE_PULL_BACKOFF",
+  CRASH_LOOP_BACKOFF = "CRASH_LOOP_BACKOFF",
+  PROMPT_INJECTION_DETECTED = "PROMPT_INJECTION_DETECTED",
+  PROTECTED_WORKLOAD = "PROTECTED_WORKLOAD",
+  UNKNOWN = "UNKNOWN",
+}
+
+export enum EscalationStatus {
+  PENDING = "PENDING",
+  APPROVED_MANUAL = "APPROVED_MANUAL",
+  DISMISSED = "DISMISSED",
+}
+
+export enum EscalationResolutionAction {
+  APPROVE_MANUAL = "APPROVE_MANUAL",
+  DISMISS = "DISMISS",
+}
+
+export enum AuditStage {
+  INGEST = "INGEST",
+  PRE_LLM_POLICY = "PRE_LLM_POLICY",
+  READ_ONLY_MCP = "READ_ONLY_MCP",
+  SANITIZE = "SANITIZE",
+  LLM_DIAGNOSIS = "LLM_DIAGNOSIS",
+  POST_LLM_GUARD = "POST_LLM_GUARD",
+  GUARDED_WRITE_MCP = "GUARDED_WRITE_MCP",
+  HITL_ESCALATION = "HITL_ESCALATION",
+}
+
+export enum ContainerRuntimeState {
+  RUNNING = "RUNNING",
+  WAITING = "WAITING",
+  TERMINATED = "TERMINATED",
+  UNKNOWN = "UNKNOWN",
+}
+
+export enum TerraformPatchKind {
+  RESOURCES = "RESOURCES",
+  IMAGE = "IMAGE",
+}

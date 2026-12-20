@@ -1,4 +1,4 @@
-# guarded-k8s-healer
+# Guarded K8S Healer
 
 **Deterministic safety boundaries first. AI-assisted diagnosis second. Bounded Kubernetes remediation last.**
 
@@ -156,6 +156,117 @@ mise run cluster-down     # Destroy Terraform resources and delete the Minikube 
 ```
 
 Run `mise tasks` at any time to list all available tasks.
+
+---
+
+## Configuration & Variables
+
+The gateway is **fail-closed by default**: no namespaces are allowlisted for auto-healing (`ALLOWED_NAMESPACES=""`) and no IaC files are mapped for GitOps PRs (`IAC_WORKLOAD_MAP={}`) until you explicitly configure them. Universal Kubernetes system namespaces (`kube-system`, `kube-public`, `kube-node-lease`) are always protected regardless of `PROTECTED_NAMESPACES`.
+
+### Gateway Environment Variables
+
+Configure via environment variables or `gateway/.env` (see [`gateway/.env.example`](./gateway/.env.example)).
+
+#### Server & Kubernetes
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `GATEWAY_HOST` | `127.0.0.1` | Bind host for the gateway HTTP server. |
+| `GATEWAY_PORT` | `8787` | Bind port (`1`–`65535`) for the gateway HTTP server. |
+| `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
+| `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
+| `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
+
+#### Policy & Guardrails
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `ALLOWED_NAMESPACES` | `""` (empty) | Comma-separated allowlist of namespaces eligible for auto-healing (fail-closed when empty). |
+| `PROTECTED_NAMESPACES` | `kube-system,kube-public,kube-node-lease` | Comma-separated protected namespaces that always short-circuit to `ESCALATE`. System namespaces are always included automatically. |
+| `IAC_WORKLOAD_MAP` | `{}` | JSON object mapping `"<namespace>/<deployment>"` to repo-relative `"*.deployment.tf"` paths allowlisted for GitOps PRs. |
+| `POLICY_MIN_CPU_MILLICORES` | `10` | Minimum allowed CPU request/limit (in millicores) for bounded resource patches. |
+| `POLICY_MAX_CPU_MILLICORES` | `500` | Maximum allowed CPU request/limit (in millicores) for bounded resource patches. |
+| `POLICY_MIN_MEMORY_MI` | `32` | Minimum allowed memory request/limit (in MiB) for bounded resource patches. |
+| `POLICY_MAX_MEMORY_MI` | `512` | Maximum allowed memory request/limit (in MiB) for bounded resource patches. |
+| `MIN_CONFIDENCE_FOR_AUTO_HEAL` | `0.75` | Minimum LLM confidence (`0`–`1`) required for `AUTO_HEAL`; lower scores downgrade to `ESCALATE`. |
+
+#### Remediation & GitOps PR
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `REMEDIATION_MODE` | `GITOPS_PR` | `GITOPS_PR` (opens Terraform PR, zero live cluster mutation) or `LIVE_CLUSTER` (bounded live rollout/patch). |
+| `GITHUB_TOKEN` | *(unset)* | Required when `REMEDIATION_MODE=GITOPS_PR`. Fine-grained PAT with `Contents: Read and write` and `Pull requests: Read and write`. |
+| `GITHUB_REPO` | *(inferred locally from `git origin`)* | Target GitHub repository in `owner/repo` format. Required in-cluster when `REMEDIATION_MODE=GITOPS_PR`. |
+| `GITHUB_BASE_BRANCH` | `main` | Base branch used for GitOps remediation Pull Requests. |
+
+#### Pod Watcher
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `WATCH_ENABLED` | `true` | Enable the background Kubernetes pod failure watcher loop. |
+| `WATCH_NAMESPACES` | *(defaults to `ALLOWED_NAMESPACES`)* | Comma-separated namespaces polled for failing pods. Include protected namespaces here if you want automatic pre-LLM escalations. |
+| `WATCH_POLL_INTERVAL_MS` | `5000` | Polling interval in milliseconds (minimum `250`). |
+| `WATCH_COOLDOWN_MS` | `60000` | Deduplication cooldown per `<namespace>/<deployment>:<reason>` in milliseconds. |
+
+#### LLM Diagnosis
+
+| Variable | Default | Description |
+| :--- | :--- | :--- |
+| `LLM_PROVIDER` | `MOCK` | Diagnostic provider: `MOCK`, `OPENAI`, `ANTHROPIC`, or `GOOGLE`. |
+| `LLM_MODEL` | *(provider default)* | Optional model ID override for the selected provider. |
+| `OPENAI_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=OPENAI`. |
+| `ANTHROPIC_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=ANTHROPIC`. |
+| `GOOGLE_GENERATIVE_AI_API_KEY` | *(unset)* | Required when `LLM_PROVIDER=GOOGLE`. |
+
+### Gateway Deployment Terraform Variables (`deploy/terraform/`)
+
+Used when deploying the gateway and its least-privilege RBAC into a cluster via `deploy/terraform/`:
+
+| Variable | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `github_repo` | `string` | **Required** | Target GitHub repository in `owner/repo` format for GitOps PR remediation. |
+| `allowed_namespaces` | `list(string)` | `[]` | Allowlisted workload namespaces eligible for guarded remediation (binds read RBAC, and bounded write RBAC only when `enable_live_write_rbac=true`). |
+| `protected_namespaces` | `list(string)` | `[]` | Protected namespaces monitored read-only for immediate HITL escalation (never granted write RBAC). |
+| `iac_workload_map` | `map(string)` | `{}` | Allowlist mapping `"<namespace>/<deployment>"` to repo-relative `"*.deployment.tf"` paths. |
+| `policy_min_cpu_millicores` | `number` | `10` | Minimum CPU (millicores) allowed in resource patches. |
+| `policy_max_cpu_millicores` | `number` | `500` | Maximum CPU (millicores) allowed in resource patches. |
+| `policy_min_memory_mi` | `number` | `32` | Minimum memory (MiB) allowed in resource patches. |
+| `policy_max_memory_mi` | `number` | `512` | Maximum memory (MiB) allowed in resource patches. |
+| `remediation_mode` | `string` | `"GITOPS_PR"` | Remediation mode: `"GITOPS_PR"` or `"LIVE_CLUSTER"`. |
+| `enable_live_write_rbac` | `bool` | `false` | Opt-in flag to bind deployment `patch`/`update` RBAC strictly in `allowed_namespaces`. |
+| `github_base_branch` | `string` | `"main"` | Base branch for automated Terraform remediation PRs. |
+| `github_token` | `string` (sensitive) | `""` | Fine-grained GitHub PAT stored in the gateway Kubernetes Secret when non-empty. |
+| `llm_provider` | `string` | `"MOCK"` | Diagnostic LLM provider: `"MOCK"`, `"OPENAI"`, `"ANTHROPIC"`, or `"GOOGLE"`. |
+| `llm_api_key_env_name` | `string` | `""` | Env var name for the LLM API key (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, or `GOOGLE_GENERATIVE_AI_API_KEY`). |
+| `llm_api_key` | `string` (sensitive) | `""` | LLM provider API key stored in the gateway Kubernetes Secret when non-empty. |
+| `gateway_namespace` | `string` | `"sre-gateway"` | Isolated control-plane namespace where the gateway runs (always protected). |
+| `gateway_image` | `string` | `"ghcr.io/jaysusm/guarded-k8s-healer-gateway:latest"` | Container image for the gateway Deployment. |
+| `image_pull_policy` | `string` | `"IfNotPresent"` | Kubernetes `imagePullPolicy` for the gateway container. |
+| `kubeconfig_path` | `string` | `"~/.kube/config"` | Path to the kubeconfig file used by the Kubernetes provider. |
+| `kube_context` | `string` | `"guarded-k8s-healer"` | `kubectl` context name for the target cluster. |
+
+Example `deploy/terraform/terraform.tfvars` for the local chaos sandbox:
+
+```hcl
+github_repo          = "your-org/guarded-k8s-healer"
+allowed_namespaces   = ["app"]
+protected_namespaces = ["payments-prod"]
+iac_workload_map = {
+  "app/api-service"    = "sandbox/terraform/api.deployment.tf"
+  "app/worker-service" = "sandbox/terraform/worker.deployment.tf"
+}
+```
+
+### Sandbox Terraform Variables (`sandbox/terraform/`)
+
+Used by `mise run deploy-sandbox` to provision the local chaos workloads:
+
+| Variable | Type | Default | Description |
+| :--- | :--- | :--- | :--- |
+| `cluster_name` | `string` | `"guarded-k8s-healer"` | Minikube profile and `kubectl` context name. |
+| `kubeconfig_path` | `string` | `"~/.kube/config"` | Path to kubeconfig used by the Kubernetes provider. |
+| `app_namespace` | `string` | `"app"` | Namespace for auto-healable sandbox workloads. |
+| `protected_namespace` | `string` | `"payments-prod"` | Protected namespace for the simulated payments database. |
 
 ---
 

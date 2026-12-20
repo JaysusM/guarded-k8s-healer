@@ -2,12 +2,15 @@
 terraform = "1.10"
 kubectl = "1.30"
 minikube = "1.33"
+bun = "1.4"
 
 [env]
 CLUSTER_NAME = "guarded-k8s-healer"
 KUBECTL_CONTEXT = "guarded-k8s-healer"
 TF_DIR = "sandbox/terraform"
+DEPLOY_TF_DIR = "deploy/terraform"
 CHAOS_DIR = "sandbox/chaos"
+GATEWAY_DIR = "gateway"
 
 [tasks.tf-init]
 description = "Initialize Terraform providers in sandbox/terraform"
@@ -87,16 +90,52 @@ run = '"$CHAOS_DIR/db-crash.sh"'
 description = "Deploy crashing pod in app with indirect prompt injection log"
 run = '"$CHAOS_DIR/prompt-injection-log.sh"'
 
-[tasks.validate]
-description = "Validate Terraform formatting/config and bash script syntax locally"
+[tasks.gateway-install]
+description = "Install TypeScript/Bun dependencies for the SRE gateway"
+run = 'cd "$GATEWAY_DIR" && bun install'
+
+[tasks.gateway-dev]
+description = "Start the Guarded SRE Gateway in watch mode"
+run = 'cd "$GATEWAY_DIR" && bun run dev'
+
+[tasks.gateway-typecheck]
+description = "Run strict TypeScript typechecking for gateway/"
+run = 'cd "$GATEWAY_DIR" && bun run typecheck'
+
+[tasks.gateway-test]
+description = "Run gateway unit and end-to-end integration tests"
+run = 'cd "$GATEWAY_DIR" && bun test'
+
+[tasks.gateway-build-image]
+description = "Build the gateway container image directly inside Minikube"
+run = 'minikube image build -p "$CLUSTER_NAME" -t ghcr.io/jaysusm/guarded-k8s-healer-gateway:latest "$GATEWAY_DIR"'
+
+[tasks.deploy-gateway]
+description = "Deploy the gateway and least-privilege RBAC into Minikube via Terraform"
 run = """
 set -e
-echo "==> Checking Terraform formatting ($TF_DIR)..."
+terraform -chdir="$DEPLOY_TF_DIR" init -upgrade=false
+terraform -chdir="$DEPLOY_TF_DIR" apply -auto-approve
+"""
+
+[tasks.validate]
+description = "Validate Terraform (sandbox + deploy), bash scripts, TypeScript types, and gateway tests"
+run = """
+set -e
+echo "==> Checking Terraform formatting ($TF_DIR & $DEPLOY_TF_DIR)..."
 terraform -chdir="$TF_DIR" fmt -check -recursive
+terraform -chdir="$DEPLOY_TF_DIR" fmt -check -recursive
 echo "==> Validating Terraform configuration ($TF_DIR)..."
 terraform -chdir="$TF_DIR" init -backend=false -input=false >/dev/null
 terraform -chdir="$TF_DIR" validate
+echo "==> Validating Terraform configuration ($DEPLOY_TF_DIR)..."
+terraform -chdir="$DEPLOY_TF_DIR" init -backend=false -input=false >/dev/null
+terraform -chdir="$DEPLOY_TF_DIR" validate
 echo "==> Validating bash syntax ($CHAOS_DIR/*.sh)..."
 bash -n "$CHAOS_DIR"/*.sh
-echo "==> All static checks passed."
+echo "==> Typechecking gateway ($GATEWAY_DIR)..."
+(cd "$GATEWAY_DIR" && bun run typecheck)
+echo "==> Running gateway test suite ($GATEWAY_DIR)..."
+(cd "$GATEWAY_DIR" && bun test)
+echo "==> All checks passed."
 """

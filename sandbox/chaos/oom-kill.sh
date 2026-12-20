@@ -11,7 +11,7 @@ if [[ "${KUBECTL_CONTEXT}" != "guarded-k8s-healer" && "${KUBECTL_CONTEXT}" != "m
 fi
 
 echo "==> [chaos:oom-kill] Targeting ${NAMESPACE}/${DEPLOYMENT} (context: ${KUBECTL_CONTEXT})"
-echo "    Lowering memory limit to 16Mi and injecting an unbounded memory allocation loop..."
+echo "    Lowering memory limit to 16Mi and injecting a ~32Mi startup memory spike before nginx..."
 
 kubectl --context "${KUBECTL_CONTEXT}" -n "${NAMESPACE}" patch deployment "${DEPLOYMENT}" \
   --type=strategic \
@@ -24,7 +24,7 @@ kubectl --context "${KUBECTL_CONTEXT}" -n "${NAMESPACE}" patch deployment "${DEP
               "name": "api",
               "command": ["/bin/sh", "-c"],
               "args": [
-                "echo \"[api-service] starting under simulated memory leak...\"; awk '\''BEGIN { s = \"x\"; while (1) { s = s s } }'\''"
+                "echo \"[api-service] starting with startup memory spike...\"; awk '\''BEGIN { s = \"x\"; for (i = 0; i < 24; i++) s = s s; print \"[api-service] memory spike survived:\", length(s) }'\'' && exec /docker-entrypoint.sh nginx -g \"daemon off;\""
               ],
               "resources": {
                 "requests": { "cpu": "25m", "memory": "16Mi" },

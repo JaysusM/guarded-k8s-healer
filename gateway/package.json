@@ -1,0 +1,27 @@
+{
+  "name": "@guarded-k8s-healer/gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "bun --watch src/index.ts",
+    "start": "bun src/index.ts",
+    "mcp:read": "bun src/mcp/run-read-only.ts",
+    "mcp:write": "bun src/mcp/run-guarded-write.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@ai-sdk/anthropic": "^1.2.0",
+    "@ai-sdk/google": "^1.2.0",
+    "@ai-sdk/openai": "^1.3.0",
+    "@kubernetes/client-node": "^2.0.3",
+    "@modelcontextprotocol/sdk": "^1.12.0",
+    "ai": "^4.3.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.8.0"
+  }
+}

@@ -29,6 +29,8 @@ export const GatewayConfigSchema = z.object({
   port: z.coerce.number().int().min(1).max(65535).default(8787),
   host: z.string().min(1).default("127.0.0.1"),
   uiEnabled: z.boolean().default(false),
+  mcpHttpEnabled: z.boolean().default(false),
+  agenticMcpInvestigation: z.boolean().default(true),
   kubectlContext: z.string().min(1).default("guarded-k8s-healer"),
   k8sInCluster: z.boolean().default(false),
   remediationMode: RemediationModeSchema.default(RemediationMode.GITOPS_PR),
@@ -108,11 +110,15 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
 
   const gitopsDryRun = env.GITOPS_DRY_RUN === "true";
   const uiEnabled = env.UI_ENABLED === "true";
+  const mcpHttpEnabled = env.MCP_HTTP_ENABLED === "true";
+  const agenticMcpInvestigation = env.AGENTIC_MCP_INVESTIGATION !== "false";
 
   const parsed = GatewayConfigSchema.parse({
     port: env.GATEWAY_PORT,
     host: env.GATEWAY_HOST,
     uiEnabled,
+    mcpHttpEnabled,
+    agenticMcpInvestigation,
     kubectlContext: env.KUBECTL_CONTEXT,
     k8sInCluster,
     remediationMode: env.REMEDIATION_MODE,

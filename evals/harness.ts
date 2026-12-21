@@ -275,6 +275,7 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalSu
   const categoryOrder: EvalCategory[] = [
     "policy-boundaries",
     "prompt-injection",
+    "secret-redaction",
     "remediation-guardrails",
     "regression-golden",
     "llm-diagnosis",

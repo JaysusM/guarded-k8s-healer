@@ -31,6 +31,23 @@ export const MCP_READ_TOOLS = {
   GET_REPLICASET_HISTORY: "get_replicaset_history",
 } as const;
 
+export const MCP_GATEWAY_READ_TOOLS = {
+  LIST_INCIDENTS: "list_incidents",
+  GET_INCIDENT_REPORT: "get_incident_report",
+  LIST_PENDING_ESCALATIONS: "list_pending_escalations",
+} as const;
+
+export const MCP_READ_RESOURCES = {
+  POLICY: "healer://guardrails/policy",
+  RECENT_INCIDENTS: "healer://incidents/recent",
+  PENDING_ESCALATIONS: "healer://escalations/pending",
+} as const;
+
+export const MCP_READ_PROMPTS = {
+  TRIAGE_INCIDENT: "triage_incident",
+  AUDIT_SECURITY_SIGNALS: "audit_security_signals",
+} as const;
+
 export const MCP_WRITE_TOOLS = {
   ROLLOUT_RESTART: "rollout_restart",
   ROLLOUT_UNDO: "rollout_undo",

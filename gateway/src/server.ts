@@ -11,6 +11,8 @@ import { K8sApiClient } from "@k8s/k8s-api-client";
 import type { K8sClient } from "@k8s/k8s-client";
 import { verifyPodReadPermissions } from "@k8s/k8s-permissions";
 import { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
+import { createReadOnlyMcpServer } from "@mcp/read-only-server";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { IncidentOrchestrator } from "@orchestrator/incident-orchestrator";
 import { renderDashboardHtml } from "@ui/dashboard";
 import { PodWatcher } from "@watcher/pod-watcher";
@@ -61,6 +63,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
     policyConfig,
     remediationMode: config.remediationMode,
     minConfidenceForAutoHeal: config.minConfidenceForAutoHeal,
+    agenticMcpInvestigation: config.agenticMcpInvestigation,
   });
 
   const watcher = new PodWatcher({
@@ -99,11 +102,39 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
         });
       }
 
+      if (pathname === "/mcp") {
+        if (!config.mcpHttpEnabled) {
+          return jsonResponse(
+            {
+              error:
+                "Read-Only MCP HTTP endpoint is disabled. Set MCP_HTTP_ENABLED=true (or Helm mcp.httpEnabled=true) to enable it.",
+            },
+            404,
+          );
+        }
+
+        const transport = new WebStandardStreamableHTTPServerTransport({
+          sessionIdGenerator: undefined,
+          enableJsonResponse: true,
+        });
+        const mcpServer = createReadOnlyMcpServer(k8s, { store, policyConfig });
+        await mcpServer.connect(transport);
+        try {
+          return await transport.handleRequest(request);
+        } finally {
+          await Promise.allSettled([mcpServer.close(), transport.close()]);
+        }
+      }
+
       if (request.method === "GET" && pathname === "/health") {
         return jsonResponse({
           status: "ok",
           service: "guarded-k8s-healer-gateway",
           uiEnabled: config.uiEnabled,
+          mcp: {
+            httpEnabled: config.mcpHttpEnabled,
+            agenticInvestigation: config.agenticMcpInvestigation,
+          },
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
           kubectlContext: config.k8sInCluster ? "in-cluster-serviceaccount" : config.kubectlContext,

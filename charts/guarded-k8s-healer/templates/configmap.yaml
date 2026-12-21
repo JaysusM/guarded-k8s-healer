@@ -17,6 +17,8 @@ data:
   GATEWAY_HOST: "0.0.0.0"
   GATEWAY_PORT: {{ .Values.service.port | quote }}
   UI_ENABLED: {{ .Values.ui.enabled | quote }}
+  MCP_HTTP_ENABLED: {{ .Values.mcp.httpEnabled | quote }}
+  AGENTIC_MCP_INVESTIGATION: {{ .Values.mcp.agenticInvestigation | quote }}
   K8S_IN_CLUSTER: "true"
   REMEDIATION_MODE: {{ .Values.remediation.mode | quote }}
   ALLOWED_NAMESPACES: {{ join "," .Values.policy.allowedNamespaces | quote }}

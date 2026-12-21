@@ -87,7 +87,7 @@ function parseCliArgs(argv: string[]): CliArgs {
           "  --model=<model-id>                        Optional model override for live LLM evals",
           "  --tier=safety|capability                  Filter by eval tier (safety always requires 100%)",
           "  --category=<name>                         Filter by category: policy-boundaries, prompt-injection,",
-          "                                            remediation-guardrails, regression-golden, llm-diagnosis",
+          "                                            secret-redaction, remediation-guardrails, regression-golden, llm-diagnosis",
           "  --trials=<N>                              Run each case N times using pass^k semantics (default: 1)",
           "  --min-capability=<0..1>                   Min capability pass rate (default: 1.0 for mock, 0.85 for live)",
           "  --out=<path.json>                         Write validated JSON scorecard to a file",

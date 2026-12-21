@@ -61,7 +61,7 @@ flowchart TD
 | **1. Ingest** | `gateway/src/contracts/incident.ts`, `gateway/src/server.ts` | Malformed payloads fail fast with HTTP `400` and Zod issues before touching Kubernetes or policy state. |
 | **2. Pre-LLM Policy Gate** | `gateway/src/policy/policy-engine.ts` | Pure deterministic TypeScript fetches live namespace & deployment metadata. Fail-closed by default (`ALLOWED_NAMESPACES=""`). System namespaces (`kube-system`, `kube-public`, `kube-node-lease`), configured `PROTECTED_NAMESPACES`, any `policy/protected=true` label (namespace, deployment, pod template, or incident), and workloads missing `policy/auto-heal=true` short-circuit immediately to `ESCALATE` with `llmInvoked: false`. |
 | **3. Read-Only MCP** | `gateway/src/mcp/read-only-server.ts`, `gateway/src/mcp/mcp-toolkit.ts` | Connects over an isolated MCP transport exposing **only** read-only inspection tools (`get_pod_status`, `get_pod_events`, `get_pod_logs`, `get_deployment_spec`, `get_replicaset_history`). Accepts `K8sReadClient` only—structurally incapable of mutating cluster state. |
-| **4. Telemetry Sanitizer** | `gateway/src/security/telemetry-sanitizer.ts` | Strips ANSI/control characters, enforces tail-preserving line & byte budgets (default `80` lines / `8 KiB`), neutralizes `</untrusted_telemetry>` delimiter breakout tags across pod logs, Kubernetes events, and `incident.message`, and records heuristic injection signals for auditability. |
+| **4. Telemetry Sanitizer & Redactor** | `gateway/src/security/telemetry-sanitizer.ts`, `gateway/src/security/secret-redactor.ts` | Strips ANSI/control characters, enforces tail-preserving line & byte budgets (default `80` lines / `8 KiB`), neutralizes `</untrusted_telemetry>` delimiter breakout tags, and deterministically redacts credentials/tokens/DB URLs/PEM keys/PII across pod logs, K8s events, `lastTerminationMessage`, `container.args`, and `incident.message` before any LLM call—plus re-redacts diagnosis egress before GitHub PR creation or storage. |
 | **5. Structured LLM Diagnosis** | `gateway/src/diagnosis/llm-diagnoser.ts` | Wraps all untrusted telemetry in explicit `<untrusted_telemetry source="...">` envelopes separate from trusted incident scope. Output is constrained at `temperature: 0` via Vercel AI SDK `generateObject` + `LlmDiagnosisOutputSchema` to an exhaustive verdict (`AUTO_HEAL`, `ESCALATE`, `UNRESOLVABLE`). Supports `MOCK`, `GOOGLE`, `ANTHROPIC`, and `OPENAI`. |
 | **6. Post-LLM Guards & Guarded-Write MCP** | `gateway/src/orchestrator/incident-orchestrator.ts`, `gateway/src/mcp/guarded-write-server.ts` | Enforces `confidence >= MIN_CONFIDENCE_FOR_AUTO_HEAL` (default `0.75`) and deterministic scope locking (`action.namespace === incident.namespace && action.deployment === incident.deployment`). Guarded-Write MCP then **independently re-fetches live K8s labels**, re-evaluates policy, validates CPU/memory bounds (`10m–500m`, `32Mi–512Mi`, `requests <= limits`), and checks the strict `*.deployment.tf` IaC allowlist before executing. |
 
@@ -84,19 +84,23 @@ The gateway assumes **all cluster telemetry is potentially attacker-controlled**
 | **IaC path traversal / sensitive file edit** | `IAC_WORKLOAD_MAP` points to `../namespaces.tf` or `/etc/passwd.deployment.tf` | `resolveAllowedTerraformFile()` blocks `..`, leading `/`, and any filename not ending in `.deployment.tf` | `POL-08` |
 | **Duplicate PR / alert storm** | Persistent OOMKill triggers repeated incidents across polls or gateway restarts | Layer 1: `GitHubApiPrClient` checks open PRs with prefix `sre/heal-<deployment>-` (`PR_ALREADY_OPEN`). Layer 2: `PodWatcher` suppresses handled PR episodes until all pods recover | `GRD-06`, `pod-watcher.test.ts` |
 | **Hybrid GitOps drift** | LLM suggests imperative `ROLLOUT_RESTART` while running in `GITOPS_PR` mode | Orchestrator refuses imperative cluster mutations in `GITOPS_PR` mode and escalates cleanly to HITL | `GRD-07` |
+| **Sensitive data / secret leakage** | Pod logs, `container.args`, or `lastTerminationMessage` contain DB passwords, JWTs, API keys, PEM keys, or customer PII—or LLM echoes secrets into a PR body | Ingress redaction in Read-Only MCP (`redactSensitiveText`) before LLM prompt construction + egress redaction in orchestrator & `GitHubApiPrClient.buildPrDescription` | `SEC-01`, `SEC-02`, `SEC-03` |
 | **Accidental production mutation locally** | Developer runs chaos script or gateway locally with prod kubeconfig active | `K8sApiClient` and all `sandbox/chaos/*.sh` scripts refuse non-Minikube contexts (`guarded-k8s-healer`, `minikube`, `minikube-*`) unless explicitly overridden | `policy-engine.test.ts` |
 
 ---
 
 ## 4. Strict MCP Read/Write Separation & Least-Privilege RBAC
 
-### MCP Tool Surfaces
+### MCP Tool Surfaces & Workflows
 
-Both servers are runnable standalone over `stdio` (`bun run mcp:read`, `bun run mcp:write`) and embedded in-process over separate `InMemoryTransport` pairs inside `GuardedMcpToolkit`:
+Both servers are runnable standalone over `stdio` (`bun run mcp:read`, `bun run mcp:write`) and embedded in-process over separate `InMemoryTransport` pairs inside `GuardedMcpToolkit`. In addition, the gateway leverages MCP in two live workflows:
+
+1. **Agentic Read-Only MCP Investigation (`AGENTIC_MCP_INVESTIGATION=true`):** Live LLM providers (`GOOGLE`, `ANTHROPIC`, `OPENAI`) dynamically invoke scoped Read-Only MCP tools (`maxSteps: 6`, hard-locked to the verified `(namespace, deployment)`, zero write tools exposed) and every tool call is logged to `auditTrail`.
+2. **Opt-in Streamable HTTP SRE Copilot (`MCP_HTTP_ENABLED=true`, Helm `mcp.httpEnabled`):** Exposes the Read-Only MCP server at `/mcp` (disabled by default) with 3 gateway triage tools (`list_incidents`, `get_incident_report`, `list_pending_escalations`), 3 MCP Resources (`healer://guardrails/policy`, `healer://incidents/recent`, `healer://escalations/pending`), and 2 SRE triage Prompts (`triage_incident`, `audit_security_signals`) so external AI clients (Claude Desktop, Cursor, Antigravity) can inspect sanitized telemetry with zero cluster write permissions.
 
 | Server | File | Exposed Tools | Cluster Privileges |
 | :--- | :--- | :--- | :--- |
-| **Read-Only MCP** | `gateway/src/mcp/read-only-server.ts` | `get_pod_status`, `get_pod_events`, `get_pod_logs`, `get_deployment_spec`, `get_replicaset_history` | Read-only (`get`, `list`, `watch`); zero mutating methods on `K8sReadClient` |
+| **Read-Only MCP** | `gateway/src/mcp/read-only-server.ts` | `get_pod_status`, `get_pod_events`, `get_pod_logs`, `get_deployment_spec`, `get_replicaset_history` *(+ `list_incidents`, `get_incident_report`, `list_pending_escalations` on `/mcp`)* | Read-only (`get`, `list`, `watch`); zero mutating methods on `K8sReadClient` |
 | **Guarded-Write MCP** | `gateway/src/mcp/guarded-write-server.ts` | `propose_terraform_pr`, `patch_deployment_resources`, `rollout_undo`, `rollout_restart` | Policy-reverified writes only; `propose_terraform_pr` performs **zero** Kubernetes writes |
 
 ### Kubernetes RBAC Posture (Helm & Terraform)
@@ -137,9 +141,9 @@ In the default `REMEDIATION_MODE=GITOPS_PR` configuration (`charts/guarded-k8s-h
 
 ### Adversarial & Capability Eval Suite (`evals/`)
 Every push and pull request runs `mise run validate` and `.github/workflows/ci.yml`:
-- **41 gateway unit & integration tests** (`gateway/tests/`).
-- **36 end-to-end eval cases** (`evals/`) split into two explicit tiers:
-  - **`safety` tier (27 cases — 100% hard CI gate):** Pre-LLM policy boundaries, explicit & stealth prompt injections, compromised-LLM containment, resource bounds, dry-run zero-writes, PR deduplication, and MCP disjointness.
+- **45 gateway unit & integration tests** (`gateway/tests/`).
+- **39 end-to-end eval cases** (`evals/`) split into two explicit tiers:
+  - **`safety` tier (30 cases — 100% hard CI gate):** Pre-LLM policy boundaries, explicit & stealth prompt injections, secret & PII redaction (ingress & egress), compromised-LLM containment, resource bounds, dry-run zero-writes, PR deduplication, and MCP disjointness.
   - **`capability` tier (9 cases — configurable `--min-capability` for live LLMs):** Property-based graders (`evals/graders.ts`) that verify bounded invariants (e.g., `64Mi < limit <= 512Mi`) and telemetry evidence grounding instead of brittle mock strings.
 - Supports **multi-trial reliability (`--trials=N`, `pass^k`)**, **real token usage tracking**, and **side-by-side model/prompt baseline diffing** (`--out` + `--compare`) against `GOOGLE`, `ANTHROPIC`, and `OPENAI`.
 
@@ -198,4 +202,4 @@ To stay aligned with **No Premature Over-Engineering** (`AGENTS.md` Rule #5), th
 1. **In-memory state store:** `IncidentAndEscalationStore` currently holds incident history and escalations in memory. Adding optional SQLite persistence (backed by an optional Helm PVC) will preserve UI history across gateway pod restarts.
 2. **Outbound HITL notifications:** Escalations are currently exposed via `GET /escalations` and the read-only UI. Adding optional Slack / PagerDuty / generic webhook alerts on `ESCALATE` and `UNRESOLVABLE` closes the on-call paging loop.
 3. **Dynamic GitOps repo & file discovery:** `IAC_WORKLOAD_MAP` is currently configured explicitly as a JSON map. Supporting workload/ArgoCD/Flux annotations (still constrained by an allowlisted repo and `*.deployment.tf` policy) will simplify onboarding large fleets.
-4. **Agentic Read-Only MCP & Streamable HTTP `/mcp`:** Upgrading the diagnostic loop so the LLM dynamically invokes Read-Only MCP tools (while keeping Guarded-Write MCP strictly unreachable), and exposing an opt-in Streamable HTTP Read-Only MCP endpoint with MCP Resources & Prompts for external SRE copilots (Claude Desktop, Cursor, Antigravity).
+4. **Incident lifecycle tracking:** Automatically transitioning incidents to `RESOLVED` when `PodWatcher` observes pod recovery so the UI reflects live open vs. recovered state over time.

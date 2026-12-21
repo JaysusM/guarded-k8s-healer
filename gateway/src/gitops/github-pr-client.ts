@@ -7,6 +7,7 @@ import type {
   GitOpsPrClient,
 } from "@gitops/gitops.types";
 import { patchTerraformHcl } from "@gitops/terraform-patcher";
+import { redactSensitiveText } from "@security/secret-redactor";
 
 export type {
   CreateRemediationPrOutcome,
@@ -46,6 +47,10 @@ export function buildPrDescription(
   diff: string,
   summary: string,
 ): string {
+  const safeRootCause = redactSensitiveText(params.rootCause).redactedText;
+  const safeRationale = redactSensitiveText(params.rationale).redactedText;
+  const safeSummary = redactSensitiveText(summary).redactedText;
+
   return [
     `## Guarded SRE Automated Remediation Proposal`,
     ``,
@@ -62,12 +67,12 @@ export function buildPrDescription(
     `| **Deterministic Guardrails** | Passed namespace allowlist, \`policy/protected\` check, IaC file allowlist, and resource bounds |`,
     ``,
     `### Root Cause`,
-    params.rootCause,
+    safeRootCause,
     ``,
     `### Proposed Change`,
-    summary,
+    safeSummary,
     ``,
-    params.rationale,
+    safeRationale,
     ``,
     `### Deterministic HCL Diff`,
     "```diff",

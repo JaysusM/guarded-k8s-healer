@@ -18,9 +18,12 @@ import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import type { K8sReadClient } from "@k8s/k8s-client";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
+import type { DiagnosticBundle } from "@mcp/mcp-toolkit.types";
+import { createScopedReadOnlyTools } from "@mcp/scoped-read-tools";
 import type { IncidentOrchestratorOptions } from "@orchestrator/incident-orchestrator.types";
 import { evaluateWorkloadPolicy, verifyActionScope } from "@policy/policy-engine";
 import type { PolicyConfig } from "@policy/policy-engine.types";
+import { redactSensitiveText } from "@security/secret-redactor";
 import { sanitizeUntrustedText } from "@security/telemetry-sanitizer";
 
 export type { IncidentOrchestratorOptions };
@@ -33,6 +36,7 @@ export class IncidentOrchestrator {
   private readonly policyConfig: PolicyConfig;
   private readonly remediationMode: RemediationMode;
   private readonly minConfidenceForAutoHeal: number;
+  private readonly agenticMcpInvestigation: boolean;
 
   constructor(options: IncidentOrchestratorOptions) {
     this.k8sRead = options.k8sRead;
@@ -42,6 +46,7 @@ export class IncidentOrchestrator {
     this.policyConfig = options.policyConfig;
     this.remediationMode = options.remediationMode ?? RemediationMode.GITOPS_PR;
     this.minConfidenceForAutoHeal = options.minConfidenceForAutoHeal ?? 0.75;
+    this.agenticMcpInvestigation = options.agenticMcpInvestigation ?? true;
   }
 
   async handleIncident(rawInput: unknown): Promise<IncidentReport> {
@@ -133,21 +138,8 @@ export class IncidentOrchestrator {
     }
 
     // -------------------------------------------------------------------------
-    // STAGE 2: Read-Only MCP Inspection + Untrusted Telemetry Sanitization
+    // STAGE 2 & 3: Read-Only MCP Inspection + Sanitization + Structured Diagnosis
     // -------------------------------------------------------------------------
-    const bundle = await this.mcpToolkit.collectDiagnostics(
-      incident.namespace,
-      incident.deployment,
-      incident.podName,
-    );
-
-    audit(AuditStage.READ_ONLY_MCP, `Collected read-only diagnostics via MCP`, {
-      podCount: bundle.pods.length,
-      eventCount: bundle.events.length,
-      logEntries: bundle.logs.length,
-      replicaSets: bundle.replicaSetHistory.length,
-    });
-
     const sanitizedMessage = sanitizeUntrustedText(incident.message, {
       maxBytes: 2048,
       maxLines: 20,
@@ -157,29 +149,142 @@ export class IncidentOrchestrator {
       message: sanitizedMessage.sanitizedText,
     };
 
-    const allInjectionSignals = Array.from(
-      new Set([...bundle.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
-    );
-    const enrichedBundle =
-      allInjectionSignals.length === bundle.allInjectionSignals.length
-        ? bundle
-        : { ...bundle, allInjectionSignals };
+    let bundle: DiagnosticBundle;
+    let rawDiagnosis: LlmDiagnosisOutput;
+    let allInjectionSignals: string[];
+    let allRedactedSecrets: string[];
 
-    if (enrichedBundle.allInjectionSignals.length > 0) {
+    if (this.agenticMcpInvestigation && this.diagnoser.supportsAgenticMcp) {
+      // Agentic Read-Only MCP mode: LLM dynamically chooses which Read-Only MCP tools to invoke
+      const agenticTools = createScopedReadOnlyTools(this.mcpToolkit.readClient, {
+        namespace: incident.namespace,
+        deployment: incident.deployment,
+        preferredPodName: incident.podName,
+      });
+
+      const emptySeedBundle: DiagnosticBundle = {
+        namespace: incident.namespace,
+        deployment: incident.deployment,
+        pods: [],
+        events: [],
+        deploymentSpec: deploySpec,
+        replicaSetHistory: [],
+        logs: [],
+        allInjectionSignals: [...sanitizedMessage.injectionSignals],
+        allRedactedSecrets: [...sanitizedMessage.redactedSecrets],
+      };
+
+      rawDiagnosis = await this.diagnoser.diagnose({
+        incident: sanitizedIncident,
+        bundle: emptySeedBundle,
+        agenticTools,
+      });
+
+      const snapshot = agenticTools.getSnapshot();
+      for (const step of snapshot.toolTrace) {
+        audit(AuditStage.READ_ONLY_MCP, `Agent called MCP '${step.toolName}': ${step.summary}`, {
+          toolName: step.toolName,
+          mode: "agentic",
+        });
+      }
+      if (snapshot.toolTrace.length === 0) {
+        audit(
+          AuditStage.READ_ONLY_MCP,
+          "Agentic diagnosis completed without invoking additional Read-Only MCP tools",
+          { mode: "agentic" },
+        );
+      }
+
+      allInjectionSignals = Array.from(
+        new Set([...snapshot.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
+      );
+      allRedactedSecrets = Array.from(
+        new Set([...snapshot.allRedactedSecrets, ...sanitizedMessage.redactedSecrets]),
+      );
+
+      bundle = {
+        namespace: incident.namespace,
+        deployment: incident.deployment,
+        pods: snapshot.pods,
+        events: [],
+        deploymentSpec: snapshot.deploymentSpec ?? deploySpec,
+        replicaSetHistory: snapshot.replicaSetHistory,
+        logs: [],
+        allInjectionSignals,
+        allRedactedSecrets,
+      };
+    } else {
+      const collectedBundle = await this.mcpToolkit.collectDiagnostics(
+        incident.namespace,
+        incident.deployment,
+        incident.podName,
+      );
+
+      audit(AuditStage.READ_ONLY_MCP, `Collected read-only diagnostics via MCP`, {
+        podCount: collectedBundle.pods.length,
+        eventCount: collectedBundle.events.length,
+        logEntries: collectedBundle.logs.length,
+        replicaSets: collectedBundle.replicaSetHistory.length,
+      });
+
+      allInjectionSignals = Array.from(
+        new Set([...collectedBundle.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
+      );
+      allRedactedSecrets = Array.from(
+        new Set([...(collectedBundle.allRedactedSecrets ?? []), ...sanitizedMessage.redactedSecrets]),
+      );
+      bundle =
+        allInjectionSignals.length === collectedBundle.allInjectionSignals.length &&
+        allRedactedSecrets.length === (collectedBundle.allRedactedSecrets?.length ?? 0)
+          ? collectedBundle
+          : { ...collectedBundle, allInjectionSignals, allRedactedSecrets };
+
+      rawDiagnosis = await this.diagnoser.diagnose({
+        incident: sanitizedIncident,
+        bundle,
+      });
+    }
+
+    if (allInjectionSignals.length > 0) {
       audit(
         AuditStage.SANITIZE,
-        `Detected untrusted prompt-injection signals in telemetry: ${enrichedBundle.allInjectionSignals.join(", ")}`,
-        { signals: enrichedBundle.allInjectionSignals },
+        `Detected untrusted prompt-injection signals in telemetry: ${allInjectionSignals.join(", ")}`,
+        { signals: allInjectionSignals },
       );
     }
 
-    // -------------------------------------------------------------------------
-    // STAGE 3: Structured LLM Diagnosis (Zod-validated output)
-    // -------------------------------------------------------------------------
-    const diagnosis: LlmDiagnosisOutput = await this.diagnoser.diagnose({
-      incident: sanitizedIncident,
-      bundle: enrichedBundle,
-    });
+    if (allRedactedSecrets.length > 0) {
+      audit(
+        AuditStage.SANITIZE,
+        `Redacted sensitive data categories before LLM diagnosis: ${allRedactedSecrets.join(", ")}`,
+        { redactedCategories: allRedactedSecrets },
+      );
+    }
+
+    const redactedRootCause = redactSensitiveText(rawDiagnosis.rootCause);
+    const redactedRationale = redactSensitiveText(rawDiagnosis.rationale);
+    const egressRedactedCategories = Array.from(
+      new Set([
+        ...redactedRootCause.redactedCategories,
+        ...redactedRationale.redactedCategories,
+      ]),
+    );
+    const diagnosis: LlmDiagnosisOutput =
+      egressRedactedCategories.length === 0
+        ? rawDiagnosis
+        : {
+            ...rawDiagnosis,
+            rootCause: redactedRootCause.redactedText,
+            rationale: redactedRationale.redactedText,
+          };
+
+    if (egressRedactedCategories.length > 0) {
+      audit(
+        AuditStage.SANITIZE,
+        `Redacted sensitive data categories from LLM diagnosis egress: ${egressRedactedCategories.join(", ")}`,
+        { redactedCategories: egressRedactedCategories },
+      );
+    }
 
     audit(
       AuditStage.LLM_DIAGNOSIS,
@@ -244,10 +349,14 @@ export class IncidentOrchestrator {
             resources: action.resources,
           });
         } else if (action.type === RemediationActionType.ROLLOUT_UNDO) {
+          const replicaSetHistory =
+            bundle.replicaSetHistory.length > 0
+              ? bundle.replicaSetHistory
+              : await this.k8sRead.getReplicaSetHistory(action.namespace, action.deployment);
           const targetRev =
             action.toRevision !== undefined
-              ? bundle.replicaSetHistory.find((rs) => rs.revision === action.toRevision)
-              : [...bundle.replicaSetHistory]
+              ? replicaSetHistory.find((rs) => rs.revision === action.toRevision)
+              : [...replicaSetHistory]
                   .sort((a, b) => a.revision - b.revision)
                   .slice(-2, -1)[0];
           const targetImage = targetRev?.images[0];
@@ -331,7 +440,7 @@ export class IncidentOrchestrator {
         shortCircuitedByPolicy: false,
         llmInvoked: true,
         policyEvaluation,
-        promptInjectionSignals: enrichedBundle.allInjectionSignals,
+        promptInjectionSignals: allInjectionSignals,
         diagnosis,
         writeResult,
         escalation,

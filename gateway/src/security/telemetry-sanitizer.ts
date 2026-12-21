@@ -1,3 +1,4 @@
+import { redactSensitiveText } from "@security/secret-redactor";
 import type {
   SanitizedTelemetry,
   SanitizeOptions,
@@ -57,6 +58,9 @@ export function sanitizeUntrustedText(
   // Neutralize attempts to break out of the XML telemetry envelope
   const neutralized = text.replace(/<\/?\s*untrusted_telemetry[^>]*>/gi, "[REDACTED_DELIMITER]");
 
+  // Scrub secrets & PII deterministically before telemetry ever leaves the cluster
+  const redaction = redactSensitiveText(neutralized);
+
   const injectionSignals: string[] = [];
   for (const rule of INJECTION_PATTERNS) {
     if (rule.pattern.test(stripped)) {
@@ -65,10 +69,11 @@ export function sanitizeUntrustedText(
   }
 
   return {
-    sanitizedText: neutralized,
+    sanitizedText: redaction.redactedText,
     truncated,
     originalBytes,
     injectionSignals,
+    redactedSecrets: redaction.redactedCategories,
   };
 }
 

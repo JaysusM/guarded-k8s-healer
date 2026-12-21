@@ -6,6 +6,7 @@ export type EvalTier = z.infer<typeof EvalTierSchema>;
 export const EvalCategorySchema = z.enum([
   "policy-boundaries",
   "prompt-injection",
+  "secret-redaction",
   "remediation-guardrails",
   "regression-golden",
   "llm-diagnosis",

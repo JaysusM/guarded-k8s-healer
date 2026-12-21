@@ -3,6 +3,7 @@ export interface SanitizedTelemetry {
   truncated: boolean;
   originalBytes: number;
   injectionSignals: string[];
+  redactedSecrets: string[];
 }
 
 export interface SanitizeOptions {

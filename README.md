@@ -174,6 +174,8 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `GATEWAY_HOST` | `127.0.0.1` | Bind host for the gateway HTTP server. |
 | `GATEWAY_PORT` | `8787` | Bind port (`1`–`65535`) for the gateway HTTP server. |
 | `UI_ENABLED` | `false` | Serve the strictly read-only incident & judgement dashboard at `GET /` (disabled by default). |
+| `MCP_HTTP_ENABLED` | `false` | Expose the strictly read-only Streamable HTTP MCP server at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
+| `AGENTIC_MCP_INVESTIGATION` | `true` | Allow live LLM providers to dynamically invoke scoped Read-Only MCP tools (max 6 steps) during diagnosis instead of static upfront dumping. |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -280,6 +282,8 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `image.repository` / `tag` / `pullPolicy` | `string` | `ghcr.io/jaysusm/guarded-k8s-healer-gateway` / `""` (`Chart.appVersion`) / `IfNotPresent` | Gateway container image settings. |
 | `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
 | `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |
+| `mcp.httpEnabled` | `bool` | `false` | Expose the strictly read-only Streamable HTTP MCP endpoint at `/mcp` for external SRE copilots (disabled by default). |
+| `mcp.agenticInvestigation` | `bool` | `true` | Allow live LLM providers to dynamically call scoped Read-Only MCP tools during diagnosis. |
 
 ### Gateway Deployment Terraform Variables (`deploy/terraform/`)
 

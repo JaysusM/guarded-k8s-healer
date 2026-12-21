@@ -8,6 +8,7 @@ import type {
 
 export interface DiagnosticEvent extends K8sEventSummary {
   injectionSignals: string[];
+  redactedSecrets?: string[];
 }
 
 export interface DiagnosticLogEntry {
@@ -15,6 +16,7 @@ export interface DiagnosticLogEntry {
   logs: string;
   truncated: boolean;
   injectionSignals: string[];
+  redactedSecrets?: string[];
 }
 
 export interface DiagnosticBundle {
@@ -26,6 +28,7 @@ export interface DiagnosticBundle {
   replicaSetHistory: ReplicaSetRevision[];
   logs: DiagnosticLogEntry[];
   allInjectionSignals: string[];
+  allRedactedSecrets?: string[];
 }
 
 export type ExecuteTerraformPrParams = {

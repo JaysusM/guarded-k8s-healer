@@ -91,6 +91,15 @@ ui:
   # Disabled by default to keep the attack surface minimal. Exposes zero mutating actions.
   enabled: false
 
+mcp:
+  # -- Expose the strictly read-only Streamable HTTP MCP server at /mcp for external SRE copilots
+  # (Claude Desktop, Cursor, Antigravity) to inspect sanitized telemetry, incidents, escalations,
+  # policy resources, and triage prompts. Disabled by default; exposes zero write tools.
+  httpEnabled: false
+  # -- Allow live LLM providers to dynamically call scoped Read-Only MCP tools during diagnosis
+  # (max 6 steps, locked to verified namespace/deployment, zero write tools exposed).
+  agenticInvestigation: true
+
 # ------------------------------------------------------------------------------
 # Deterministic Policy Guardrails (Fail-Closed by Default)
 # ------------------------------------------------------------------------------

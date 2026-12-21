@@ -25,6 +25,8 @@ const PodStatusToolOutputSchema = z.object({
   namespace: z.string(),
   deployment: z.string(),
   pods: z.array(PodStatusSummarySchema),
+  injectionSignals: z.array(z.string()).default([]),
+  redactedSecrets: z.array(z.string()).default([]),
 });
 
 const PodEventsToolOutputSchema = z.object({
@@ -33,6 +35,7 @@ const PodEventsToolOutputSchema = z.object({
   events: z.array(
     K8sEventSummarySchema.extend({
       injectionSignals: z.array(z.string()).default([]),
+      redactedSecrets: z.array(z.string()).default([]),
     }),
   ),
 });
@@ -44,12 +47,14 @@ const PodLogsToolOutputSchema = z.object({
   truncated: z.boolean(),
   originalBytes: z.number(),
   injectionSignals: z.array(z.string()).default([]),
+  redactedSecrets: z.array(z.string()).default([]),
 });
 
 const DeploymentSpecToolOutputSchema = z.object({
   namespace: z.string(),
   deployment: z.string(),
   spec: DeploymentSpecSummarySchema.nullable(),
+  redactedSecrets: z.array(z.string()).default([]),
 });
 
 const ReplicaSetHistoryToolOutputSchema = z.object({
@@ -143,9 +148,11 @@ export class GuardedMcpToolkit {
       }),
     ]);
 
-    const pods = PodStatusToolOutputSchema.parse(extractTextJson(podsRaw)).pods;
+    const parsedPods = PodStatusToolOutputSchema.parse(extractTextJson(podsRaw));
+    const pods = parsedPods.pods;
     const events = PodEventsToolOutputSchema.parse(extractTextJson(eventsRaw)).events;
-    const deploymentSpec = DeploymentSpecToolOutputSchema.parse(extractTextJson(specRaw)).spec;
+    const parsedSpec = DeploymentSpecToolOutputSchema.parse(extractTextJson(specRaw));
+    const deploymentSpec = parsedSpec.spec;
     const replicaSetHistory = ReplicaSetHistoryToolOutputSchema.parse(
       extractTextJson(rsRaw),
     ).revisions;
@@ -170,15 +177,24 @@ export class GuardedMcpToolkit {
         logs: parsed.logs,
         truncated: parsed.truncated,
         injectionSignals: parsed.injectionSignals,
+        redactedSecrets: parsed.redactedSecrets,
       });
     }
 
     const signalSet = new Set<string>();
+    const redactedSet = new Set<string>();
+
+    for (const sig of parsedPods.injectionSignals) signalSet.add(sig);
+    for (const cat of parsedPods.redactedSecrets) redactedSet.add(cat);
+    for (const cat of parsedSpec.redactedSecrets) redactedSet.add(cat);
+
     for (const ev of events) {
       for (const sig of ev.injectionSignals) signalSet.add(sig);
+      for (const cat of ev.redactedSecrets) redactedSet.add(cat);
     }
     for (const entry of logs) {
       for (const sig of entry.injectionSignals) signalSet.add(sig);
+      for (const cat of entry.redactedSecrets ?? []) redactedSet.add(cat);
     }
 
     return {
@@ -190,6 +206,7 @@ export class GuardedMcpToolkit {
       replicaSetHistory,
       logs,
       allInjectionSignals: [...signalSet],
+      allRedactedSecrets: [...redactedSet],
     };
   }
 

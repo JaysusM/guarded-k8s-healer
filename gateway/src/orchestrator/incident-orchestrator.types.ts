@@ -13,5 +13,4 @@ export interface IncidentOrchestratorOptions {
   policyConfig: PolicyConfig;
   remediationMode?: RemediationMode;
   minConfidenceForAutoHeal?: number;
-  agenticMcpInvestigation?: boolean;
 }

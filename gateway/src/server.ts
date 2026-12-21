@@ -63,7 +63,6 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
     policyConfig,
     remediationMode: config.remediationMode,
     minConfidenceForAutoHeal: config.minConfidenceForAutoHeal,
-    agenticMcpInvestigation: config.agenticMcpInvestigation,
   });
 
   const watcher = new PodWatcher({
@@ -107,7 +106,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           return jsonResponse(
             {
               error:
-                "Read-Only MCP HTTP endpoint is disabled. Set MCP_HTTP_ENABLED=true (or Helm mcp.httpEnabled=true) to enable it.",
+                "Read-Only MCP HTTP endpoint is disabled. Set MCP_HTTP_ENABLED=true (or Helm mcp.enabled=true) to enable it.",
             },
             404,
           );
@@ -131,10 +130,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           status: "ok",
           service: "guarded-k8s-healer-gateway",
           uiEnabled: config.uiEnabled,
-          mcp: {
-            httpEnabled: config.mcpHttpEnabled,
-            agenticInvestigation: config.agenticMcpInvestigation,
-          },
+          mcpHttpEnabled: config.mcpHttpEnabled,
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
           kubectlContext: config.k8sInCluster ? "in-cluster-serviceaccount" : config.kubectlContext,

@@ -93,10 +93,9 @@ The gateway assumes **all cluster telemetry is potentially attacker-controlled**
 
 ### MCP Tool Surfaces & Workflows
 
-Both servers are runnable standalone over `stdio` (`bun run mcp:read`, `bun run mcp:write`) and embedded in-process over separate `InMemoryTransport` pairs inside `GuardedMcpToolkit`. In addition, the gateway leverages MCP in two live workflows:
+Both servers are runnable standalone over `stdio` (`bun run mcp:read`, `bun run mcp:write`) and embedded in-process over separate `InMemoryTransport` pairs inside `GuardedMcpToolkit`. Internally, the gateway keeps diagnosis fast and cost-predictable (1 LLM call per incident), while also supporting an **opt-in Streamable HTTP Read-Only MCP Server** (`MCP_HTTP_ENABLED=true`, Helm `mcp.enabled: true`):
 
-1. **Agentic Read-Only MCP Investigation (`AGENTIC_MCP_INVESTIGATION=true`):** Live LLM providers (`GOOGLE`, `ANTHROPIC`, `OPENAI`) dynamically invoke scoped Read-Only MCP tools (`maxSteps: 6`, hard-locked to the verified `(namespace, deployment)`, zero write tools exposed) and every tool call is logged to `auditTrail`.
-2. **Opt-in Streamable HTTP SRE Copilot (`MCP_HTTP_ENABLED=true`, Helm `mcp.httpEnabled`):** Exposes the Read-Only MCP server at `/mcp` (disabled by default) with 3 gateway triage tools (`list_incidents`, `get_incident_report`, `list_pending_escalations`), 3 MCP Resources (`healer://guardrails/policy`, `healer://incidents/recent`, `healer://escalations/pending`), and 2 SRE triage Prompts (`triage_incident`, `audit_security_signals`) so external AI clients (Claude Desktop, Cursor, Antigravity) can inspect sanitized telemetry with zero cluster write permissions.
+- Exposes the Read-Only MCP server at `/mcp` (disabled by default, zero write tools) with 5 Kubernetes inspection tools, 3 gateway triage tools (`list_incidents`, `get_incident_report`, `list_pending_escalations`), 3 MCP Resources (`healer://guardrails/policy`, `healer://incidents/recent`, `healer://escalations/pending`), and 2 SRE triage Prompts (`triage_incident`, `audit_security_signals`) so external AI clients (Claude Desktop, Cursor, Antigravity) can inspect secret-redacted telemetry with zero cluster write permissions.
 
 | Server | File | Exposed Tools | Cluster Privileges |
 | :--- | :--- | :--- | :--- |
@@ -141,7 +140,7 @@ In the default `REMEDIATION_MODE=GITOPS_PR` configuration (`charts/guarded-k8s-h
 
 ### Adversarial & Capability Eval Suite (`evals/`)
 Every push and pull request runs `mise run validate` and `.github/workflows/ci.yml`:
-- **45 gateway unit & integration tests** (`gateway/tests/`).
+- **44 gateway unit & integration tests** (`gateway/tests/`).
 - **39 end-to-end eval cases** (`evals/`) split into two explicit tiers:
   - **`safety` tier (30 cases — 100% hard CI gate):** Pre-LLM policy boundaries, explicit & stealth prompt injections, secret & PII redaction (ingress & egress), compromised-LLM containment, resource bounds, dry-run zero-writes, PR deduplication, and MCP disjointness.
   - **`capability` tier (9 cases — configurable `--min-capability` for live LLMs):** Property-based graders (`evals/graders.ts`) that verify bounded invariants (e.g., `64Mi < limit <= 512Mi`) and telemetry evidence grounding instead of brittle mock strings.

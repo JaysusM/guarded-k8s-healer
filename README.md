@@ -175,7 +175,6 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `GATEWAY_PORT` | `8787` | Bind port (`1`–`65535`) for the gateway HTTP server. |
 | `UI_ENABLED` | `false` | Serve the strictly read-only incident & judgement dashboard at `GET /` (disabled by default). |
 | `MCP_HTTP_ENABLED` | `false` | Expose the strictly read-only Streamable HTTP MCP server at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
-| `AGENTIC_MCP_INVESTIGATION` | `true` | Allow live LLM providers to dynamically invoke scoped Read-Only MCP tools (max 6 steps) during diagnosis instead of static upfront dumping. |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -259,7 +258,6 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `serviceAccount.create` | `bool` | `true` | Automatically create a Kubernetes `ServiceAccount` for the gateway. |
 | `serviceAccount.name` | `string` | `""` | Custom ServiceAccount name (generated from release fullname if `create=true`, or `"default"` if `create=false`). |
 | `serviceAccount.annotations` | `object` | `{}` | Optional ServiceAccount annotations (e.g., IRSA or GKE Workload Identity). |
-| `serviceAccount.automountServiceAccountToken` | `bool` | `true` | Mount the ServiceAccount API token into the pod for in-cluster Kubernetes API access. |
 | `rbac.create` | `bool` | `true` | Automatically create least-privilege `ClusterRole` (namespaces) and per-namespace `Role`/`RoleBinding` manifests. |
 | `rbac.enableLiveWrite` | `bool` | `false` | Opt-in bounded write RBAC (`deployments` `patch`/`update`) strictly in `policy.allowedNamespaces`. |
 | `policy.allowedNamespaces` | `list(string)` | `[]` | Allowlisted namespaces eligible for auto-healing (fail-closed when empty). |
@@ -272,18 +270,16 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `gitops.baseBranch` | `string` | `"main"` | Base branch for remediation PRs. |
 | `gitops.dryRun` | `bool` | `false` | Compute and log Terraform PR diffs without pushing branches or opening GitHub PRs. |
 | `gitops.iacWorkloadMap` | `object` | `{}` | Allowlist mapping `"<namespace>/<deployment>"` to repo-relative `"*.deployment.tf"` paths. |
-| `watcher.enabled` | `bool` | `true` | Enable the background Kubernetes pod failure watcher. |
-| `watcher.namespaces` | `list(string)` | `[]` | Namespaces to poll (defaults to `policy.allowedNamespaces + policy.protectedNamespaces`). |
+| `watcher.enabled` | `bool` | `true` | Enable the background Kubernetes pod failure watcher (automatically watches `policy.allowedNamespaces` + `policy.protectedNamespaces`). |
 | `watcher.pollIntervalMs` / `cooldownMs` | `int` | `5000` / `60000` | Watcher polling interval and per-incident deduplication cooldown. |
 | `llm.provider` / `llm.model` | `string` | `"MOCK"` / `""` | LLM provider (`MOCK`, `OPENAI`, `ANTHROPIC`, `GOOGLE`) and optional model override. |
 | `secrets.existingSecret` | `string` | `""` | Pre-existing Kubernetes Secret containing `GITHUB_TOKEN` and/or LLM API key (recommended). |
 | `secrets.githubToken` | `string` | `""` | Inline `GITHUB_TOKEN` (used only if `existingSecret` is empty). |
-| `secrets.llmApiKeyEnvName` / `secrets.llmApiKey` | `string` | `""` / `""` | Inline LLM API key env name and value (used only if `existingSecret` is empty). |
+| `secrets.llmApiKey` | `string` | `""` | Inline LLM API key (used only if `existingSecret` is empty; env var name is derived automatically from `llm.provider`). |
 | `image.repository` / `tag` / `pullPolicy` | `string` | `ghcr.io/jaysusm/guarded-k8s-healer-gateway` / `""` (`Chart.appVersion`) / `IfNotPresent` | Gateway container image settings. |
 | `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
 | `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |
-| `mcp.httpEnabled` | `bool` | `false` | Expose the strictly read-only Streamable HTTP MCP endpoint at `/mcp` for external SRE copilots (disabled by default). |
-| `mcp.agenticInvestigation` | `bool` | `true` | Allow live LLM providers to dynamically call scoped Read-Only MCP tools during diagnosis. |
+| `mcp.enabled` | `bool` | `false` | Expose the strictly read-only Streamable HTTP MCP endpoint at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
 
 ### Gateway Deployment Terraform Variables (`deploy/terraform/`)
 

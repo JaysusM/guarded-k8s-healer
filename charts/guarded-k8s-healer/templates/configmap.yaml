@@ -2,10 +2,7 @@
 {{- fail "gitops.githubRepo is required in 'owner/repo' format when remediation.mode is GITOPS_PR" }}
 {{- end }}
 {{- $protectedNamespaces := concat .Values.policy.protectedNamespaces (list .Release.Namespace "kube-system" "kube-public" "kube-node-lease") | uniq }}
-{{- $watchNamespaces := .Values.watcher.namespaces }}
-{{- if eq (len $watchNamespaces) 0 }}
-{{- $watchNamespaces = concat .Values.policy.allowedNamespaces .Values.policy.protectedNamespaces | uniq }}
-{{- end }}
+{{- $watchNamespaces := concat .Values.policy.allowedNamespaces .Values.policy.protectedNamespaces | uniq }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -17,8 +14,7 @@ data:
   GATEWAY_HOST: "0.0.0.0"
   GATEWAY_PORT: {{ .Values.service.port | quote }}
   UI_ENABLED: {{ .Values.ui.enabled | quote }}
-  MCP_HTTP_ENABLED: {{ .Values.mcp.httpEnabled | quote }}
-  AGENTIC_MCP_INVESTIGATION: {{ .Values.mcp.agenticInvestigation | quote }}
+  MCP_HTTP_ENABLED: {{ .Values.mcp.enabled | quote }}
   K8S_IN_CLUSTER: "true"
   REMEDIATION_MODE: {{ .Values.remediation.mode | quote }}
   ALLOWED_NAMESPACES: {{ join "," .Values.policy.allowedNamespaces | quote }}

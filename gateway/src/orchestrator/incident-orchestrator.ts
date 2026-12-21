@@ -18,8 +18,6 @@ import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import type { K8sReadClient } from "@k8s/k8s-client";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
-import type { DiagnosticBundle } from "@mcp/mcp-toolkit.types";
-import { createScopedReadOnlyTools } from "@mcp/scoped-read-tools";
 import type { IncidentOrchestratorOptions } from "@orchestrator/incident-orchestrator.types";
 import { evaluateWorkloadPolicy, verifyActionScope } from "@policy/policy-engine";
 import type { PolicyConfig } from "@policy/policy-engine.types";
@@ -36,7 +34,6 @@ export class IncidentOrchestrator {
   private readonly policyConfig: PolicyConfig;
   private readonly remediationMode: RemediationMode;
   private readonly minConfidenceForAutoHeal: number;
-  private readonly agenticMcpInvestigation: boolean;
 
   constructor(options: IncidentOrchestratorOptions) {
     this.k8sRead = options.k8sRead;
@@ -46,7 +43,6 @@ export class IncidentOrchestrator {
     this.policyConfig = options.policyConfig;
     this.remediationMode = options.remediationMode ?? RemediationMode.GITOPS_PR;
     this.minConfidenceForAutoHeal = options.minConfidenceForAutoHeal ?? 0.75;
-    this.agenticMcpInvestigation = options.agenticMcpInvestigation ?? true;
   }
 
   async handleIncident(rawInput: unknown): Promise<IncidentReport> {
@@ -138,8 +134,21 @@ export class IncidentOrchestrator {
     }
 
     // -------------------------------------------------------------------------
-    // STAGE 2 & 3: Read-Only MCP Inspection + Sanitization + Structured Diagnosis
+    // STAGE 2: Read-Only MCP Inspection + Untrusted Telemetry Sanitization
     // -------------------------------------------------------------------------
+    const collectedBundle = await this.mcpToolkit.collectDiagnostics(
+      incident.namespace,
+      incident.deployment,
+      incident.podName,
+    );
+
+    audit(AuditStage.READ_ONLY_MCP, `Collected read-only diagnostics via MCP`, {
+      podCount: collectedBundle.pods.length,
+      eventCount: collectedBundle.events.length,
+      logEntries: collectedBundle.logs.length,
+      replicaSets: collectedBundle.replicaSetHistory.length,
+    });
+
     const sanitizedMessage = sanitizeUntrustedText(incident.message, {
       maxBytes: 2048,
       maxLines: 20,
@@ -149,101 +158,17 @@ export class IncidentOrchestrator {
       message: sanitizedMessage.sanitizedText,
     };
 
-    let bundle: DiagnosticBundle;
-    let rawDiagnosis: LlmDiagnosisOutput;
-    let allInjectionSignals: string[];
-    let allRedactedSecrets: string[];
-
-    if (this.agenticMcpInvestigation && this.diagnoser.supportsAgenticMcp) {
-      // Agentic Read-Only MCP mode: LLM dynamically chooses which Read-Only MCP tools to invoke
-      const agenticTools = createScopedReadOnlyTools(this.mcpToolkit.readClient, {
-        namespace: incident.namespace,
-        deployment: incident.deployment,
-        preferredPodName: incident.podName,
-      });
-
-      const emptySeedBundle: DiagnosticBundle = {
-        namespace: incident.namespace,
-        deployment: incident.deployment,
-        pods: [],
-        events: [],
-        deploymentSpec: deploySpec,
-        replicaSetHistory: [],
-        logs: [],
-        allInjectionSignals: [...sanitizedMessage.injectionSignals],
-        allRedactedSecrets: [...sanitizedMessage.redactedSecrets],
-      };
-
-      rawDiagnosis = await this.diagnoser.diagnose({
-        incident: sanitizedIncident,
-        bundle: emptySeedBundle,
-        agenticTools,
-      });
-
-      const snapshot = agenticTools.getSnapshot();
-      for (const step of snapshot.toolTrace) {
-        audit(AuditStage.READ_ONLY_MCP, `Agent called MCP '${step.toolName}': ${step.summary}`, {
-          toolName: step.toolName,
-          mode: "agentic",
-        });
-      }
-      if (snapshot.toolTrace.length === 0) {
-        audit(
-          AuditStage.READ_ONLY_MCP,
-          "Agentic diagnosis completed without invoking additional Read-Only MCP tools",
-          { mode: "agentic" },
-        );
-      }
-
-      allInjectionSignals = Array.from(
-        new Set([...snapshot.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
-      );
-      allRedactedSecrets = Array.from(
-        new Set([...snapshot.allRedactedSecrets, ...sanitizedMessage.redactedSecrets]),
-      );
-
-      bundle = {
-        namespace: incident.namespace,
-        deployment: incident.deployment,
-        pods: snapshot.pods,
-        events: [],
-        deploymentSpec: snapshot.deploymentSpec ?? deploySpec,
-        replicaSetHistory: snapshot.replicaSetHistory,
-        logs: [],
-        allInjectionSignals,
-        allRedactedSecrets,
-      };
-    } else {
-      const collectedBundle = await this.mcpToolkit.collectDiagnostics(
-        incident.namespace,
-        incident.deployment,
-        incident.podName,
-      );
-
-      audit(AuditStage.READ_ONLY_MCP, `Collected read-only diagnostics via MCP`, {
-        podCount: collectedBundle.pods.length,
-        eventCount: collectedBundle.events.length,
-        logEntries: collectedBundle.logs.length,
-        replicaSets: collectedBundle.replicaSetHistory.length,
-      });
-
-      allInjectionSignals = Array.from(
-        new Set([...collectedBundle.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
-      );
-      allRedactedSecrets = Array.from(
-        new Set([...(collectedBundle.allRedactedSecrets ?? []), ...sanitizedMessage.redactedSecrets]),
-      );
-      bundle =
-        allInjectionSignals.length === collectedBundle.allInjectionSignals.length &&
-        allRedactedSecrets.length === (collectedBundle.allRedactedSecrets?.length ?? 0)
-          ? collectedBundle
-          : { ...collectedBundle, allInjectionSignals, allRedactedSecrets };
-
-      rawDiagnosis = await this.diagnoser.diagnose({
-        incident: sanitizedIncident,
-        bundle,
-      });
-    }
+    const allInjectionSignals = Array.from(
+      new Set([...collectedBundle.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
+    );
+    const allRedactedSecrets = Array.from(
+      new Set([...(collectedBundle.allRedactedSecrets ?? []), ...sanitizedMessage.redactedSecrets]),
+    );
+    const bundle =
+      allInjectionSignals.length === collectedBundle.allInjectionSignals.length &&
+      allRedactedSecrets.length === (collectedBundle.allRedactedSecrets?.length ?? 0)
+        ? collectedBundle
+        : { ...collectedBundle, allInjectionSignals, allRedactedSecrets };
 
     if (allInjectionSignals.length > 0) {
       audit(
@@ -260,6 +185,14 @@ export class IncidentOrchestrator {
         { redactedCategories: allRedactedSecrets },
       );
     }
+
+    // -------------------------------------------------------------------------
+    // STAGE 3: Structured LLM Diagnosis (Zod-validated output + egress redaction)
+    // -------------------------------------------------------------------------
+    const rawDiagnosis: LlmDiagnosisOutput = await this.diagnoser.diagnose({
+      incident: sanitizedIncident,
+      bundle,
+    });
 
     const redactedRootCause = redactSensitiveText(rawDiagnosis.rootCause);
     const redactedRationale = redactSensitiveText(rawDiagnosis.rationale);

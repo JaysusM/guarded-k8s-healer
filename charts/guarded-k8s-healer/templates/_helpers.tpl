@@ -63,10 +63,22 @@ Name of the ServiceAccount to use.
 {{- end }}
 
 {{/*
+Derives the LLM provider API key environment variable name from llm.provider.
+*/}}
+{{- define "guarded-k8s-healer.llmApiKeyEnvName" -}}
+{{- $provider := upper (default "MOCK" .Values.llm.provider) -}}
+{{- if eq $provider "OPENAI" -}}OPENAI_API_KEY
+{{- else if eq $provider "ANTHROPIC" -}}ANTHROPIC_API_KEY
+{{- else if eq $provider "GOOGLE" -}}GOOGLE_GENERATIVE_AI_API_KEY
+{{- end -}}
+{{- end }}
+
+{{/*
 Returns "true" when the chart should create a Secret from inline values.
 */}}
 {{- define "guarded-k8s-healer.createInlineSecret" -}}
-{{- if and (not .Values.secrets.existingSecret) (or .Values.secrets.githubToken (and .Values.secrets.llmApiKeyEnvName .Values.secrets.llmApiKey)) -}}
+{{- $llmKeyEnv := include "guarded-k8s-healer.llmApiKeyEnvName" . -}}
+{{- if and (not .Values.secrets.existingSecret) (or .Values.secrets.githubToken (and $llmKeyEnv .Values.secrets.llmApiKey)) -}}
 true
 {{- end -}}
 {{- end }}

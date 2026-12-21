@@ -26,6 +26,13 @@ if (config.remediationMode === RemediationMode.GITOPS_PR && !app.gitopsPrClient?
   );
 }
 
+if (config.mcpHttpEnabled && !config.mcpAuthToken) {
+  console.warn(
+    "[guarded-k8s-healer] WARNING: MCP_HTTP_ENABLED=true without MCP_AUTH_TOKEN. " +
+      "Keep the gateway Service as ClusterIP (kubectl port-forward only) or set MCP_AUTH_TOKEN in your Kubernetes Secret.",
+  );
+}
+
 await app.verifyPodPermissions();
 
 if (config.watchEnabled) {

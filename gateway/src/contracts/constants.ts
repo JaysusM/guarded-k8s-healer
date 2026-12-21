@@ -24,6 +24,7 @@ export const K8S_LABELS = {
  * External MCP tool identifiers (snake_case per MCP tool naming conventions).
  */
 export const MCP_READ_TOOLS = {
+  LIST_NAMESPACE_PODS: "list_namespace_pods",
   GET_POD_STATUS: "get_pod_status",
   GET_POD_EVENTS: "get_pod_events",
   GET_POD_LOGS: "get_pod_logs",

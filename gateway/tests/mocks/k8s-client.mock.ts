@@ -7,7 +7,7 @@ import type {
   PodStatusSummary,
   ReplicaSetRevision,
 } from "@contracts/k8s";
-import type { K8sClient } from "@k8s/k8s-client";
+import type { K8sClient, PodLogReadOptions } from "@k8s/k8s-client";
 
 export interface RecordedMutation {
   action:
@@ -77,8 +77,20 @@ export class MockK8sClient implements K8sClient {
     return list.slice(-limit);
   }
 
-  async getPodLogs(namespace: string, podName: string, tailLines = 50): Promise<string> {
-    const raw = this.state.logs[`${namespace}/${podName}`] ?? "";
+  async getPodLogs(
+    namespace: string,
+    podName: string,
+    tailLines = 50,
+    options?: PodLogReadOptions,
+  ): Promise<string> {
+    const baseKey = `${namespace}/${podName}`;
+    const containerKey = options?.container ? `${baseKey}:${options.container}` : baseKey;
+    const lookupKey = options?.previous ? `${containerKey}:previous` : containerKey;
+    const raw =
+      this.state.logs[lookupKey] ??
+      (options?.previous ? this.state.logs[`${baseKey}:previous`] : undefined) ??
+      this.state.logs[baseKey] ??
+      "";
     const lines = raw.split(/\r?\n/);
     return lines.slice(-tailLines).join("\n");
   }

@@ -16,7 +16,7 @@ import {
   ReplicaSetRevisionSchema,
   type ReplicaSetRevision,
 } from "@contracts/k8s";
-import type { K8sClient } from "@k8s/k8s-client";
+import type { K8sClient, PodLogReadOptions } from "@k8s/k8s-client";
 import type { K8sApiClientOptions } from "@k8s/k8s.types";
 
 export type { K8sApiClientOptions };
@@ -336,11 +336,32 @@ export class K8sApiClient implements K8sClient {
     }
   }
 
-  async getPodLogs(namespace: string, podName: string, tailLines = 50): Promise<string> {
+  async getPodLogs(
+    namespace: string,
+    podName: string,
+    tailLines = 50,
+    options?: PodLogReadOptions,
+  ): Promise<string> {
+    if (options?.previous) {
+      try {
+        const previous = await this.coreApi.readNamespacedPodLog({
+          namespace,
+          name: podName,
+          container: options.container,
+          previous: true,
+          tailLines,
+        });
+        return typeof previous === "string" ? previous : "";
+      } catch {
+        return "";
+      }
+    }
+
     try {
       const current = await this.coreApi.readNamespacedPodLog({
         namespace,
         name: podName,
+        container: options?.container,
         tailLines,
       });
       if (typeof current === "string" && current.trim().length > 0) {
@@ -354,6 +375,7 @@ export class K8sApiClient implements K8sClient {
       const previous = await this.coreApi.readNamespacedPodLog({
         namespace,
         name: podName,
+        container: options?.container,
         previous: true,
         tailLines,
       });

@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { toPolicyConfig } from "@/config";
 import { EscalationStatus } from "@contracts/enums";
 import { ZodError } from "zod";
@@ -19,11 +20,21 @@ import { PodWatcher } from "@watcher/pod-watcher";
 
 export type { CreateGatewayAppOptions, GatewayApp };
 
-function jsonResponse(body: unknown, status = 200): Response {
+function jsonResponse(body: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
   return new Response(JSON.stringify(body, null, 2), {
     status,
-    headers: { "content-type": "application/json; charset=utf-8" },
+    headers: { "content-type": "application/json; charset=utf-8", ...extraHeaders },
   });
+}
+
+function isAuthorizedBearer(request: Request, expectedToken?: string): boolean {
+  if (!expectedToken) return true;
+  const authHeader = request.headers.get("authorization") ?? "";
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  if (!match?.[1]) return false;
+  const providedDigest = createHash("sha256").update(match[1]).digest();
+  const expectedDigest = createHash("sha256").update(expectedToken).digest();
+  return timingSafeEqual(providedDigest, expectedDigest);
 }
 
 export async function createGatewayApp(options: CreateGatewayAppOptions): Promise<GatewayApp> {
@@ -112,6 +123,16 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           );
         }
 
+        if (!isAuthorizedBearer(request, config.mcpAuthToken)) {
+          return jsonResponse(
+            {
+              error: "Unauthorized: valid Authorization: Bearer <MCP_AUTH_TOKEN> header required.",
+            },
+            401,
+            { "www-authenticate": 'Bearer realm="guarded-k8s-healer-mcp"' },
+          );
+        }
+
         const transport = new WebStandardStreamableHTTPServerTransport({
           sessionIdGenerator: undefined,
           enableJsonResponse: true,
@@ -131,6 +152,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           service: "guarded-k8s-healer-gateway",
           uiEnabled: config.uiEnabled,
           mcpHttpEnabled: config.mcpHttpEnabled,
+          mcpAuthConfigured: Boolean(config.mcpAuthToken),
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
           kubectlContext: config.k8sInCluster ? "in-cluster-serviceaccount" : config.kubectlContext,

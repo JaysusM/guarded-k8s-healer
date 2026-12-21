@@ -175,6 +175,7 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `GATEWAY_PORT` | `8787` | Bind port (`1`–`65535`) for the gateway HTTP server. |
 | `UI_ENABLED` | `false` | Serve the strictly read-only incident & judgement dashboard at `GET /` (disabled by default). |
 | `MCP_HTTP_ENABLED` | `false` | Expose the strictly read-only Streamable HTTP MCP server at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
+| `MCP_AUTH_TOKEN` | *(unset)* | Optional Bearer token required on `/mcp` (`Authorization: Bearer <token>`). Recommended when exposing `/mcp` beyond `kubectl port-forward` (add to `secrets.existingSecret` in Helm). |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -280,6 +281,42 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
 | `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |
 | `mcp.enabled` | `bool` | `false` | Expose the strictly read-only Streamable HTTP MCP endpoint at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
+
+#### Connecting an SRE Copilot (`/mcp`)
+
+Enable the strictly read-only Streamable HTTP MCP server so **Cursor**, **Claude Desktop**, or **Antigravity** can inspect secret-redacted pods, logs (including `previous=true`), events, incidents, pending escalations, and active policy guardrails with zero cluster write permissions:
+
+```bash
+helm upgrade guarded-k8s-healer oci://ghcr.io/jaysusm/charts/guarded-k8s-healer \
+  --namespace sre-gateway \
+  --reuse-values \
+  --set mcp.enabled=true
+
+kubectl -n sre-gateway port-forward svc/guarded-k8s-healer 8787:8787
+```
+
+Add the server to your MCP client config (for example `.cursor/mcp.json`, Claude Desktop config, or Antigravity MCP settings). Include the `headers` block if you set `MCP_AUTH_TOKEN` in your gateway Kubernetes Secret:
+
+```json
+{
+  "mcpServers": {
+    "guarded-k8s-healer": {
+      "url": "http://127.0.0.1:8787/mcp",
+      "headers": {
+        "Authorization": "Bearer YOUR_MCP_AUTH_TOKEN"
+      }
+    }
+  }
+}
+```
+
+Example questions you can ask right away:
+- *"List all unhealthy pods across watched namespaces and explain what is failing."* (`list_namespace_pods`)
+- *"Check pending escalations and audit why `payments-prod/postgres-payments` was blocked."* (`list_pending_escalations`, `get_incident_report`, `audit_security_signals`)
+- *"Fetch the previous crashed container logs for `app/api-service` and summarize the root cause."* (`get_pod_logs` with `previous: true`)
+
+> [!WARNING]
+> **Security note for `/mcp`:** `/mcp` is strictly read-only and secret-redacted, but `MCP_AUTH_TOKEN` is a static bearer token meant as defense-in-depth on **private networks** (`ClusterIP` + `kubectl port-forward`, VPN, or Tailscale). Do **not** expose the gateway directly via a public `LoadBalancer`. For shared or remote cluster access, terminate TLS and enforce short-lived **OIDC / SSO + MFA** at your Ingress or identity-aware proxy (e.g., Envoy Gateway, OAuth2-Proxy, Cloudflare Access, or Teleport) and route only `/mcp`. If `MCP_AUTH_TOKEN` is ever leaked, update the Kubernetes Secret and restart the gateway pod to revoke it immediately.
 
 ### Gateway Deployment Terraform Variables (`deploy/terraform/`)
 

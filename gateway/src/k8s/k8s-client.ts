@@ -7,6 +7,11 @@ import type {
   ReplicaSetRevision,
 } from "@contracts/k8s";
 
+export interface PodLogReadOptions {
+  previous?: boolean;
+  container?: string;
+}
+
 /**
  * Strictly read-only Kubernetes surface.
  * Passed to the Read-Only MCP server so mutating methods are unreachable at compile time.
@@ -17,7 +22,12 @@ export interface K8sReadClient {
   listNamespacePods(namespace: string): Promise<PodStatusSummary[]>;
   getPodStatuses(namespace: string, deployment: string): Promise<PodStatusSummary[]>;
   getPodEvents(namespace: string, deployment: string, limit?: number): Promise<K8sEventSummary[]>;
-  getPodLogs(namespace: string, podName: string, tailLines?: number): Promise<string>;
+  getPodLogs(
+    namespace: string,
+    podName: string,
+    tailLines?: number,
+    options?: PodLogReadOptions,
+  ): Promise<string>;
   getReplicaSetHistory(namespace: string, deployment: string): Promise<ReplicaSetRevision[]>;
 }
 

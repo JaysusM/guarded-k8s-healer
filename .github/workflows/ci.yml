@@ -38,6 +38,13 @@ jobs:
       - name: Run unit and integration tests
         run: bun test
 
+      - name: Typecheck adversarial & regression evals
+        run: bun x tsc -p ../evals/tsconfig.json --noEmit
+
+      - name: Run adversarial & regression eval suite
+        working-directory: .
+        run: bun --tsconfig-override=evals/tsconfig.json evals/run-evals.ts
+
   infra-and-helm:
     name: Terraform, Helm & Shell Validation
     runs-on: ubuntu-26.04

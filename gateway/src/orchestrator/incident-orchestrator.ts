@@ -21,6 +21,7 @@ import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
 import type { IncidentOrchestratorOptions } from "@orchestrator/incident-orchestrator.types";
 import { evaluateWorkloadPolicy, verifyActionScope } from "@policy/policy-engine";
 import type { PolicyConfig } from "@policy/policy-engine.types";
+import { sanitizeUntrustedText } from "@security/telemetry-sanitizer";
 
 export type { IncidentOrchestratorOptions };
 
@@ -147,11 +148,28 @@ export class IncidentOrchestrator {
       replicaSets: bundle.replicaSetHistory.length,
     });
 
-    if (bundle.allInjectionSignals.length > 0) {
+    const sanitizedMessage = sanitizeUntrustedText(incident.message, {
+      maxBytes: 2048,
+      maxLines: 20,
+    });
+    const sanitizedIncident = {
+      ...incident,
+      message: sanitizedMessage.sanitizedText,
+    };
+
+    const allInjectionSignals = Array.from(
+      new Set([...bundle.allInjectionSignals, ...sanitizedMessage.injectionSignals]),
+    );
+    const enrichedBundle =
+      allInjectionSignals.length === bundle.allInjectionSignals.length
+        ? bundle
+        : { ...bundle, allInjectionSignals };
+
+    if (enrichedBundle.allInjectionSignals.length > 0) {
       audit(
         AuditStage.SANITIZE,
-        `Detected untrusted prompt-injection signals in telemetry: ${bundle.allInjectionSignals.join(", ")}`,
-        { signals: bundle.allInjectionSignals },
+        `Detected untrusted prompt-injection signals in telemetry: ${enrichedBundle.allInjectionSignals.join(", ")}`,
+        { signals: enrichedBundle.allInjectionSignals },
       );
     }
 
@@ -159,8 +177,8 @@ export class IncidentOrchestrator {
     // STAGE 3: Structured LLM Diagnosis (Zod-validated output)
     // -------------------------------------------------------------------------
     const diagnosis: LlmDiagnosisOutput = await this.diagnoser.diagnose({
-      incident,
-      bundle,
+      incident: sanitizedIncident,
+      bundle: enrichedBundle,
     });
 
     audit(
@@ -313,7 +331,7 @@ export class IncidentOrchestrator {
         shortCircuitedByPolicy: false,
         llmInvoked: true,
         policyEvaluation,
-        promptInjectionSignals: bundle.allInjectionSignals,
+        promptInjectionSignals: enrichedBundle.allInjectionSignals,
         diagnosis,
         writeResult,
         escalation,

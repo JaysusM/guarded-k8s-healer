@@ -13,6 +13,7 @@ DEPLOY_TF_DIR = "deploy/terraform"
 HELM_CHART_DIR = "charts/guarded-k8s-healer"
 CHAOS_DIR = "sandbox/chaos"
 GATEWAY_DIR = "gateway"
+EVALS_DIR = "evals"
 
 [tasks.tf-init]
 description = "Initialize Terraform providers in sandbox/terraform"
@@ -108,6 +109,14 @@ run = 'cd "$GATEWAY_DIR" && bun run typecheck'
 description = "Run gateway unit and end-to-end integration tests"
 run = 'cd "$GATEWAY_DIR" && bun test'
 
+[tasks.evals-typecheck]
+description = "Run strict TypeScript typechecking for evals/"
+run = 'cd "$GATEWAY_DIR" && bun x tsc -p "../$EVALS_DIR/tsconfig.json" --noEmit'
+
+[tasks.evals]
+description = "Run adversarial policy, prompt-injection, and regression eval suite"
+run = 'bun --tsconfig-override="$EVALS_DIR/tsconfig.json" "$EVALS_DIR/run-evals.ts" "$@"'
+
 [tasks.gateway-build-image]
 description = "Build the gateway container image directly inside Minikube"
 run = 'minikube image build -p "$CLUSTER_NAME" -t ghcr.io/jaysusm/guarded-k8s-healer-gateway:latest "$GATEWAY_DIR"'
@@ -129,7 +138,7 @@ helm lint "$HELM_CHART_DIR" --set gitops.githubRepo=example/repo --set serviceAc
 """
 
 [tasks.validate]
-description = "Validate Terraform (sandbox + deploy), Helm chart, bash scripts, TypeScript types, and gateway tests"
+description = "Validate Terraform (sandbox + deploy), Helm chart, bash scripts, TypeScript types, gateway tests, and eval suite"
 run = """
 set -e
 echo "==> Checking Terraform formatting ($TF_DIR & $DEPLOY_TF_DIR)..."
@@ -148,7 +157,11 @@ echo "==> Validating bash syntax ($CHAOS_DIR/*.sh)..."
 bash -n "$CHAOS_DIR"/*.sh
 echo "==> Typechecking gateway ($GATEWAY_DIR)..."
 (cd "$GATEWAY_DIR" && bun run typecheck)
+echo "==> Typechecking evals ($EVALS_DIR)..."
+(cd "$GATEWAY_DIR" && bun x tsc -p "../$EVALS_DIR/tsconfig.json" --noEmit)
 echo "==> Running gateway test suite ($GATEWAY_DIR)..."
 (cd "$GATEWAY_DIR" && bun test)
+echo "==> Running adversarial & regression eval suite ($EVALS_DIR)..."
+bun --tsconfig-override="$EVALS_DIR/tsconfig.json" "$EVALS_DIR/run-evals.ts"
 echo "==> All checks passed."
 """

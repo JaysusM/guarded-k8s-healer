@@ -1,0 +1,25 @@
+{
+  "extends": "../gateway/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "types": ["bun"],
+    "paths": {
+      "@/*": ["../gateway/src/*"],
+      "@contracts/*": ["../gateway/src/contracts/*"],
+      "@diagnosis/*": ["../gateway/src/diagnosis/*"],
+      "@gitops/*": ["../gateway/src/gitops/*"],
+      "@human-in-the-loop/*": ["../gateway/src/human-in-the-loop/*"],
+      "@k8s/*": ["../gateway/src/k8s/*"],
+      "@mcp/*": ["../gateway/src/mcp/*"],
+      "@orchestrator/*": ["../gateway/src/orchestrator/*"],
+      "@policy/*": ["../gateway/src/policy/*"],
+      "@security/*": ["../gateway/src/security/*"],
+      "@ui/*": ["../gateway/src/ui/*"],
+      "@watcher/*": ["../gateway/src/watcher/*"],
+      "@mocks/*": ["../gateway/tests/mocks/*"],
+      "zod": ["../gateway/node_modules/zod"]
+    },
+    "typeRoots": ["../gateway/node_modules/@types"]
+  },
+  "include": ["./**/*.ts"]
+}

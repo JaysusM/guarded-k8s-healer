@@ -362,15 +362,20 @@ guarded-k8s-healer/
 ├── deploy/
 │   └── terraform/                          # Terraform deployment option for gateway + least-privilege RBAC
 ├── gateway/                                # Guarded SRE gateway workspace (TypeScript + Bun)
-├── evals/                                  # Deterministic policy & adversarial prompt-injection evals
-└── docs/                                   # Deep-dive architecture & operational ROI documentation
+├── evals/                                  # Two-tier safety & LLM capability eval suite (36 cases)
+└── docs/
+    └── ARCHITECTURE_AND_ROI.md             # Deep-dive architecture, threat model & operational ROI
 ```
 
 ---
 
-## Engineering Conventions
+## Documentation & Verification
 
-Architectural invariants, safety boundaries, and naming standards are documented in [`AGENTS.md`](./AGENTS.md). Static checks (Terraform formatting, provider configuration validation, and shell syntax checks) can be run locally with:
+- **Architecture, Threat Model & ROI:** [`docs/ARCHITECTURE_AND_ROI.md`](./docs/ARCHITECTURE_AND_ROI.md)
+- **Adversarial & Capability Evals:** [`evals/README.md`](./evals/README.md) (`mise run evals`)
+- **Engineering & Safety Rules:** [`AGENTS.md`](./AGENTS.md)
+
+Run the full local validation suite (Terraform fmt/validate, Helm lint, bash syntax, strict TypeScript typechecks, gateway tests, and all 36 eval cases):
 
 ```bash
 mise run validate

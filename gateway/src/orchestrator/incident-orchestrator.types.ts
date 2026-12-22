@@ -1,5 +1,6 @@
 import type { RemediationMode } from "@/config";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
+import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
 import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import type { K8sReadClient } from "@k8s/k8s-client";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
@@ -13,4 +14,5 @@ export interface IncidentOrchestratorOptions {
   policyConfig: PolicyConfig;
   remediationMode?: RemediationMode;
   minConfidenceForAutoHeal?: number;
+  escalationNotifier?: EscalationNotifier;
 }

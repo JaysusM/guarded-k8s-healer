@@ -15,6 +15,7 @@ import {
 } from "@contracts/incident";
 import type { WriteOperationResult } from "@contracts/k8s";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
+import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
 import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import type { K8sReadClient } from "@k8s/k8s-client";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
@@ -34,6 +35,7 @@ export class IncidentOrchestrator {
   private readonly policyConfig: PolicyConfig;
   private readonly remediationMode: RemediationMode;
   private readonly minConfidenceForAutoHeal: number;
+  private readonly escalationNotifier?: EscalationNotifier;
 
   constructor(options: IncidentOrchestratorOptions) {
     this.k8sRead = options.k8sRead;
@@ -43,6 +45,43 @@ export class IncidentOrchestrator {
     this.policyConfig = options.policyConfig;
     this.remediationMode = options.remediationMode ?? RemediationMode.GITOPS_PR;
     this.minConfidenceForAutoHeal = options.minConfidenceForAutoHeal ?? 0.75;
+    this.escalationNotifier = options.escalationNotifier;
+  }
+
+  private async notifyIfConfigured(
+    report: IncidentReport,
+    escalation: EscalationRecord | null,
+    audit: (stage: AuditEntry["stage"], message: string, metadata?: Record<string, unknown>) => void,
+  ): Promise<void> {
+    if (!this.escalationNotifier?.isConfigured()) return;
+    if (
+      report.verdict !== DecisionVerdict.ESCALATE &&
+      report.verdict !== DecisionVerdict.UNRESOLVABLE
+    ) {
+      return;
+    }
+
+    const result = await this.escalationNotifier.notify(report, escalation);
+    if (result.delivered) {
+      audit(
+        AuditStage.HITL_ESCALATION,
+        `Delivered outbound ${this.escalationNotifier.format} webhook notification (HTTP ${result.statusCode ?? 200}).`,
+        {
+          webhookFormat: this.escalationNotifier.format,
+          statusCode: result.statusCode,
+        },
+      );
+    } else {
+      audit(
+        AuditStage.HITL_ESCALATION,
+        `Outbound ${this.escalationNotifier.format} webhook notification failed: ${result.error ?? "unknown error"}`,
+        {
+          webhookFormat: this.escalationNotifier.format,
+          statusCode: result.statusCode,
+          error: result.error,
+        },
+      );
+    }
   }
 
   async handleIncident(rawInput: unknown): Promise<IncidentReport> {
@@ -113,23 +152,26 @@ export class IncidentOrchestrator {
         `Short-circuited directly to HITL escalation ${escalation.escalationId}; LLM was not invoked.`,
       );
 
+      const shortCircuitReport = IncidentReportSchema.parse({
+        incidentId,
+        receivedAt,
+        namespace: incident.namespace,
+        deployment: incident.deployment,
+        remediationMode: this.remediationMode,
+        verdict: DecisionVerdict.ESCALATE,
+        shortCircuitedByPolicy: true,
+        llmInvoked: false,
+        policyEvaluation,
+        promptInjectionSignals: [],
+        diagnosis: null,
+        writeResult: null,
+        escalation,
+        auditTrail,
+      });
+
+      await this.notifyIfConfigured(shortCircuitReport, escalation, audit);
       return this.store.recordIncident(
-        IncidentReportSchema.parse({
-          incidentId,
-          receivedAt,
-          namespace: incident.namespace,
-          deployment: incident.deployment,
-          remediationMode: this.remediationMode,
-          verdict: DecisionVerdict.ESCALATE,
-          shortCircuitedByPolicy: true,
-          llmInvoked: false,
-          policyEvaluation,
-          promptInjectionSignals: [],
-          diagnosis: null,
-          writeResult: null,
-          escalation,
-          auditTrail,
-        }),
+        IncidentReportSchema.parse({ ...shortCircuitReport, auditTrail }),
       );
     }
 
@@ -362,23 +404,24 @@ export class IncidentOrchestrator {
       audit(AuditStage.HITL_ESCALATION, `Created HITL escalation ${escalation.escalationId}`);
     }
 
-    return this.store.recordIncident(
-      IncidentReportSchema.parse({
-        incidentId,
-        receivedAt,
-        namespace: incident.namespace,
-        deployment: incident.deployment,
-        remediationMode: this.remediationMode,
-        verdict: finalVerdict,
-        shortCircuitedByPolicy: false,
-        llmInvoked: true,
-        policyEvaluation,
-        promptInjectionSignals: allInjectionSignals,
-        diagnosis,
-        writeResult,
-        escalation,
-        auditTrail,
-      }),
-    );
+    const report = IncidentReportSchema.parse({
+      incidentId,
+      receivedAt,
+      namespace: incident.namespace,
+      deployment: incident.deployment,
+      remediationMode: this.remediationMode,
+      verdict: finalVerdict,
+      shortCircuitedByPolicy: false,
+      llmInvoked: true,
+      policyEvaluation,
+      promptInjectionSignals: allInjectionSignals,
+      diagnosis,
+      writeResult,
+      escalation,
+      auditTrail,
+    });
+
+    await this.notifyIfConfigured(report, escalation, audit);
+    return this.store.recordIncident(IncidentReportSchema.parse({ ...report, auditTrail }));
   }
 }

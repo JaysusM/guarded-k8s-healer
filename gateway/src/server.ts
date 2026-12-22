@@ -7,6 +7,10 @@ import { ResolveEscalationRequestSchema } from "@contracts/incident";
 import { createDiagnoser } from "@diagnosis/llm-diagnoser";
 import { GitHubApiPrClient, inferGitHubRepoFromLocalGit } from "@gitops/github-pr-client";
 import type { GitOpsPrClient } from "@gitops/gitops.types";
+import {
+  type EscalationNotifier,
+  WebhookEscalationNotifier,
+} from "@human-in-the-loop/escalation-notifier";
 import { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import { K8sApiClient } from "@k8s/k8s-api-client";
 import type { K8sClient } from "@k8s/k8s-client";
@@ -66,6 +70,15 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
   const diagnoser = options.diagnoser ?? createDiagnoser(config.llmProvider, config.llmModel);
   const store = new IncidentAndEscalationStore();
 
+  const escalationNotifier: EscalationNotifier | undefined =
+    options.escalationNotifier ??
+    (config.escalationWebhookUrl
+      ? new WebhookEscalationNotifier({
+          url: config.escalationWebhookUrl,
+          format: config.escalationWebhookFormat,
+        })
+      : undefined);
+
   const orchestrator = new IncidentOrchestrator({
     k8sRead: k8s,
     mcpToolkit,
@@ -74,6 +87,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
     policyConfig,
     remediationMode: config.remediationMode,
     minConfidenceForAutoHeal: config.minConfidenceForAutoHeal,
+    escalationNotifier,
   });
 
   const watcher = new PodWatcher({
@@ -153,6 +167,10 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           uiEnabled: config.uiEnabled,
           mcpHttpEnabled: config.mcpHttpEnabled,
           mcpAuthConfigured: Boolean(config.mcpAuthToken),
+          notifications: {
+            escalationWebhookConfigured: escalationNotifier?.isConfigured() ?? false,
+            format: escalationNotifier?.format ?? config.escalationWebhookFormat,
+          },
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
           kubectlContext: config.k8sInCluster ? "in-cluster-serviceaccount" : config.kubectlContext,

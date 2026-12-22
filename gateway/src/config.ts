@@ -1,4 +1,4 @@
-import { LlmProvider, RemediationMode } from "@contracts/enums";
+import { EscalationWebhookFormat, LlmProvider, RemediationMode } from "@contracts/enums";
 import {
   DEFAULT_RESOURCE_BOUNDS,
   SYSTEM_PROTECTED_NAMESPACES,
@@ -25,12 +25,27 @@ export const LlmProviderSchema = z.preprocess(upperString, z.nativeEnum(LlmProvi
 
 export const RemediationModeSchema = z.preprocess(upperString, z.nativeEnum(RemediationMode));
 
+export const EscalationWebhookFormatSchema = z.preprocess(
+  upperString,
+  z.nativeEnum(EscalationWebhookFormat),
+);
+
+const HttpUrlSchema = z
+  .string()
+  .url("ESCALATION_WEBHOOK_URL must be a valid http(s) URL")
+  .refine(
+    (value) => value.startsWith("http://") || value.startsWith("https://"),
+    "ESCALATION_WEBHOOK_URL must use http:// or https://",
+  );
+
 export const GatewayConfigSchema = z.object({
   port: z.coerce.number().int().min(1).max(65535).default(8787),
   host: z.string().min(1).default("127.0.0.1"),
   uiEnabled: z.boolean().default(false),
   mcpHttpEnabled: z.boolean().default(false),
   mcpAuthToken: z.string().min(1).optional(),
+  escalationWebhookUrl: HttpUrlSchema.optional(),
+  escalationWebhookFormat: EscalationWebhookFormatSchema.default(EscalationWebhookFormat.GENERIC),
   kubectlContext: z.string().min(1).default("guarded-k8s-healer"),
   k8sInCluster: z.boolean().default(false),
   remediationMode: RemediationModeSchema.default(RemediationMode.GITOPS_PR),
@@ -118,6 +133,8 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     uiEnabled,
     mcpHttpEnabled,
     mcpAuthToken: env.MCP_AUTH_TOKEN?.trim() || undefined,
+    escalationWebhookUrl: env.ESCALATION_WEBHOOK_URL?.trim() || undefined,
+    escalationWebhookFormat: env.ESCALATION_WEBHOOK_FORMAT,
     kubectlContext: env.KUBECTL_CONTEXT,
     k8sInCluster,
     remediationMode: env.REMEDIATION_MODE,

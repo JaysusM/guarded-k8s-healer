@@ -83,6 +83,11 @@ export enum EscalationResolutionAction {
   DISMISS = "DISMISS",
 }
 
+export enum EscalationWebhookFormat {
+  GENERIC = "GENERIC",
+  SLACK = "SLACK",
+}
+
 export enum AuditStage {
   INGEST = "INGEST",
   PRE_LLM_POLICY = "PRE_LLM_POLICY",

@@ -38,3 +38,4 @@ data:
   GITHUB_BASE_BRANCH: {{ .Values.gitops.baseBranch | quote }}
   GITOPS_DRY_RUN: {{ .Values.gitops.dryRun | quote }}
   IAC_WORKLOAD_MAP: {{ .Values.gitops.iacWorkloadMap | toJson | quote }}
+  ESCALATION_WEBHOOK_FORMAT: {{ .Values.notifications.webhookFormat | quote }}

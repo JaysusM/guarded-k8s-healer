@@ -101,6 +101,10 @@ run = 'cd "$GATEWAY_DIR" && bun install'
 description = "Start the Guarded SRE Gateway in watch mode"
 run = 'cd "$GATEWAY_DIR" && bun run dev'
 
+[tasks.webhook-sink]
+description = "Start a local HTTP receiver to preview GENERIC and SLACK escalation webhooks"
+run = 'bun sandbox/webhook-sink.ts'
+
 [tasks.gateway-typecheck]
 description = "Run strict TypeScript typechecking for gateway/"
 run = 'cd "$GATEWAY_DIR" && bun run typecheck'

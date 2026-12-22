@@ -1,6 +1,7 @@
 import type { GatewayConfig } from "@/config";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { GitOpsPrClient } from "@gitops/gitops.types";
+import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
 import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import type { K8sClient } from "@k8s/k8s-client";
 import type { PodPermissionCheckResult } from "@k8s/k8s.types";
@@ -24,4 +25,5 @@ export interface CreateGatewayAppOptions {
   k8s?: K8sClient;
   diagnoser?: Diagnoser;
   gitopsPrClient?: GitOpsPrClient;
+  escalationNotifier?: EscalationNotifier;
 }

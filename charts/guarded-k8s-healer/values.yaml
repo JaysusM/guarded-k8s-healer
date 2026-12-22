@@ -109,15 +109,25 @@ llm:
   model: ""
 
 # ------------------------------------------------------------------------------
-# Secrets (GitHub Token & LLM API Key)
+# Outbound Escalation Notifications
+# ------------------------------------------------------------------------------
+notifications:
+  # Payload format for ESCALATION_WEBHOOK_URL: "GENERIC" (JSON) or "SLACK" (Block Kit).
+  # Set the webhook URL via secrets.existingSecret (ESCALATION_WEBHOOK_URL) or secrets.escalationWebhookUrl.
+  webhookFormat: GENERIC
+
+# ------------------------------------------------------------------------------
+# Secrets (GitHub Token, LLM API Key & Optional Webhook URL)
 # ------------------------------------------------------------------------------
 secrets:
   # Pre-existing Kubernetes Secret mounted via envFrom (recommended for GitOps).
-  # Expected keys: GITHUB_TOKEN and OPENAI_API_KEY | ANTHROPIC_API_KEY | GOOGLE_GENERATIVE_AI_API_KEY.
+  # Expected keys: GITHUB_TOKEN, OPENAI_API_KEY | ANTHROPIC_API_KEY | GOOGLE_GENERATIVE_AI_API_KEY,
+  # and optional MCP_AUTH_TOKEN / ESCALATION_WEBHOOK_URL.
   existingSecret: ""
   # Inline fallbacks (only used when existingSecret is empty; LLM env var is derived from llm.provider).
   githubToken: ""
   llmApiKey: ""
+  escalationWebhookUrl: ""
 
 # ------------------------------------------------------------------------------
 # Resources & Scheduling

@@ -78,7 +78,7 @@ Returns "true" when the chart should create a Secret from inline values.
 */}}
 {{- define "guarded-k8s-healer.createInlineSecret" -}}
 {{- $llmKeyEnv := include "guarded-k8s-healer.llmApiKeyEnvName" . -}}
-{{- if and (not .Values.secrets.existingSecret) (or .Values.secrets.githubToken (and $llmKeyEnv .Values.secrets.llmApiKey)) -}}
+{{- if and (not .Values.secrets.existingSecret) (or .Values.secrets.githubToken .Values.secrets.escalationWebhookUrl (and $llmKeyEnv .Values.secrets.llmApiKey)) -}}
 true
 {{- end -}}
 {{- end }}

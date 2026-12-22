@@ -176,6 +176,8 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `UI_ENABLED` | `false` | Serve the strictly read-only incident & judgement dashboard at `GET /` (disabled by default). |
 | `MCP_HTTP_ENABLED` | `false` | Expose the strictly read-only Streamable HTTP MCP server at `/mcp` for external SRE copilots (disabled by default; zero write tools). |
 | `MCP_AUTH_TOKEN` | *(unset)* | Optional Bearer token required on `/mcp` (`Authorization: Bearer <token>`). Recommended when exposing `/mcp` beyond `kubectl port-forward` (add to `secrets.existingSecret` in Helm). |
+| `ESCALATION_WEBHOOK_URL` | *(unset)* | Optional outbound `http(s)` webhook URL notified whenever an incident resolves to `ESCALATE` or `UNRESOLVABLE` (all fields secret-redacted; delivery errors never fail incident handling). |
+| `ESCALATION_WEBHOOK_FORMAT` | `GENERIC` | Outbound webhook payload format: `GENERIC` (structured JSON) or `SLACK` (Slack Block Kit). |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -277,6 +279,8 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `secrets.existingSecret` | `string` | `""` | Pre-existing Kubernetes Secret containing `GITHUB_TOKEN` and/or LLM API key (recommended). |
 | `secrets.githubToken` | `string` | `""` | Inline `GITHUB_TOKEN` (used only if `existingSecret` is empty). |
 | `secrets.llmApiKey` | `string` | `""` | Inline LLM API key (used only if `existingSecret` is empty; env var name is derived automatically from `llm.provider`). |
+| `secrets.escalationWebhookUrl` | `string` | `""` | Inline `ESCALATION_WEBHOOK_URL` for outbound HITL notifications (used only if `existingSecret` is empty). |
+| `notifications.webhookFormat` | `string` | `"GENERIC"` | Outbound escalation webhook payload format: `"GENERIC"` (JSON) or `"SLACK"` (Block Kit). |
 | `image.repository` / `tag` / `pullPolicy` | `string` | `ghcr.io/jaysusm/guarded-k8s-healer-gateway` / `""` (`Chart.appVersion`) / `IfNotPresent` | Gateway container image settings. |
 | `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
 | `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |

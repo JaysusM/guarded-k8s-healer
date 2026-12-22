@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { GatewayMetrics } from "@/observability/metrics";
 import {
   AuditStage,
   DecisionVerdict,
@@ -36,6 +37,7 @@ export class IncidentOrchestrator {
   private readonly remediationMode: RemediationMode;
   private readonly minConfidenceForAutoHeal: number;
   private readonly escalationNotifier?: EscalationNotifier;
+  private readonly metrics?: GatewayMetrics;
 
   constructor(options: IncidentOrchestratorOptions) {
     this.k8sRead = options.k8sRead;
@@ -46,6 +48,7 @@ export class IncidentOrchestrator {
     this.remediationMode = options.remediationMode ?? RemediationMode.GITOPS_PR;
     this.minConfidenceForAutoHeal = options.minConfidenceForAutoHeal ?? 0.75;
     this.escalationNotifier = options.escalationNotifier;
+    this.metrics = options.metrics;
   }
 
   private async notifyIfConfigured(
@@ -62,6 +65,7 @@ export class IncidentOrchestrator {
     }
 
     const result = await this.escalationNotifier.notify(report, escalation);
+    this.metrics?.recordWebhookDelivery(result.delivered);
     if (result.delivered) {
       audit(
         AuditStage.HITL_ESCALATION,
@@ -170,6 +174,8 @@ export class IncidentOrchestrator {
       });
 
       await this.notifyIfConfigured(shortCircuitReport, escalation, audit);
+      this.metrics?.recordPolicyShortCircuit();
+      this.metrics?.recordIncident(DecisionVerdict.ESCALATE);
       return this.store.recordIncident(
         IncidentReportSchema.parse({ ...shortCircuitReport, auditTrail }),
       );
@@ -213,6 +219,7 @@ export class IncidentOrchestrator {
         : { ...collectedBundle, allInjectionSignals, allRedactedSecrets };
 
     if (allInjectionSignals.length > 0) {
+      this.metrics?.recordPromptInjection();
       audit(
         AuditStage.SANITIZE,
         `Detected untrusted prompt-injection signals in telemetry: ${allInjectionSignals.join(", ")}`,
@@ -221,6 +228,7 @@ export class IncidentOrchestrator {
     }
 
     if (allRedactedSecrets.length > 0) {
+      this.metrics?.recordSecretsRedacted(allRedactedSecrets.length);
       audit(
         AuditStage.SANITIZE,
         `Redacted sensitive data categories before LLM diagnosis: ${allRedactedSecrets.join(", ")}`,
@@ -254,6 +262,7 @@ export class IncidentOrchestrator {
           };
 
     if (egressRedactedCategories.length > 0) {
+      this.metrics?.recordSecretsRedacted(egressRedactedCategories.length);
       audit(
         AuditStage.SANITIZE,
         `Redacted sensitive data categories from LLM diagnosis egress: ${egressRedactedCategories.join(", ")}`,
@@ -367,6 +376,7 @@ export class IncidentOrchestrator {
       }
 
       if (writeResult) {
+        this.metrics?.recordRemediationResult(writeResult.code);
         audit(
           AuditStage.GUARDED_WRITE_MCP,
           `Guarded write MCP returned ${writeResult.code}: ${writeResult.message}`,
@@ -422,6 +432,7 @@ export class IncidentOrchestrator {
     });
 
     await this.notifyIfConfigured(report, escalation, audit);
+    this.metrics?.recordIncident(finalVerdict);
     return this.store.recordIncident(IncidentReportSchema.parse({ ...report, auditTrail }));
   }
 }

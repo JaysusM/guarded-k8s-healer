@@ -1980,13 +1980,27 @@ export function renderDashboardHtml(): string {
             .join("")
         : '<span class="placard placard-neutral">None</span>';
 
+    const storageLabel =
+      h.storage && h.storage.kind === "sqlite"
+        ? "SQLite (" + (h.storage.sqlitePath || "/data") + ")"
+        : "In-Memory";
+
+    const mcpLabel = h.mcpHttpEnabled
+      ? "Enabled (/mcp · " + (h.mcpAuthConfigured ? "Bearer Auth" : "No Auth") + ")"
+      : "Disabled";
+
+    const webhookLabel =
+      h.notifications && h.notifications.escalationWebhookConfigured
+        ? "Configured (" + (h.notifications.format || "GENERIC") + ")"
+        : "Disabled";
+
     body.innerHTML =
       '<div class="guardrails-grid">' +
       '<div class="block">' +
       '<h2 class="section-title">Runtime &amp; Mode</h2>' +
       '<div class="kv-grid">' +
       '<div class="kv-item"><span class="kv-label">Service Status</span><span class="kv-value">' +
-      escapeHtml(h.status) +
+      escapeHtml(h.status + (h.version ? " · v" + h.version : "")) +
       "</span></div>" +
       '<div class="kv-item"><span class="kv-label">Remediation Mode</span><span class="kv-value mono">' +
       escapeHtml(h.remediationMode) +
@@ -2042,7 +2056,21 @@ export function renderDashboardHtml(): string {
       '<div class="kv-item" style="margin-top:8px"><span class="kv-label">Watched Namespaces</span><div class="tag-list">' +
       watchTags +
       "</div></div>" +
-      "</div></div>";
+      "</div>" +
+      '<div class="block" style="grid-column:1 / -1">' +
+      '<h2 class="section-title">Storage, MCP &amp; Notifications</h2>' +
+      '<div class="kv-grid">' +
+      '<div class="kv-item"><span class="kv-label">Incident Storage</span><span class="kv-value mono">' +
+      escapeHtml(storageLabel) +
+      "</span></div>" +
+      '<div class="kv-item"><span class="kv-label">Read-Only MCP Endpoint</span><span class="kv-value mono">' +
+      escapeHtml(mcpLabel) +
+      "</span></div>" +
+      '<div class="kv-item"><span class="kv-label">Outbound Escalation Webhook</span><span class="kv-value mono">' +
+      escapeHtml(webhookLabel) +
+      "</span></div>" +
+      '<div class="kv-item"><span class="kv-label">Prometheus Metrics</span><span class="kv-value mono">GET /metrics</span></div>' +
+      "</div></div></div>";
   }
 
   function syncView() {
@@ -2088,7 +2116,8 @@ export function renderDashboardHtml(): string {
       }
       const nextHealth = await healthRes.json();
       const incJson = await incRes.json();
-      const nextIncidents = Array.isArray(incJson.incidents) ? incJson.incidents : [];
+      const rawIncidents = Array.isArray(incJson.incidents) ? incJson.incidents : [];
+      const nextIncidents = rawIncidents.slice().reverse();
       const nextHealthSignature = JSON.stringify(nextHealth);
       const nextIncidentsSignature = JSON.stringify(nextIncidents);
 

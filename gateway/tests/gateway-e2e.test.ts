@@ -308,5 +308,76 @@ describe("Guarded SRE Gateway End-to-End", () => {
     expect(html).toContain("Guarded SRE Gateway");
     expect(html).toContain("READ-ONLY");
     expect(html).toContain("Policy Interlock Pipeline");
+    expect(html).toContain("Storage, MCP &amp; Notifications");
+  });
+
+  test("GET /metrics exposes Prometheus counters, GET /incidents?limit works, and oversized webhooks return HTTP 413", async () => {
+    const k8s = createMockK8sClient();
+    activeApp = await createGatewayApp({
+      config: loadConfig({
+        ...TEST_POLICY_ENV,
+        REMEDIATION_MODE: RemediationMode.LIVE_CLUSTER,
+        LLM_PROVIDER: "mock",
+      }),
+      k8s,
+    });
+
+    // Oversized body (> 64 KiB) rejected with 413
+    const hugeRes = await postIncident(activeApp, {
+      namespace: "app",
+      deployment: "api-service",
+      reason: "OOMKilled",
+      message: "x".repeat(70 * 1024),
+    });
+    expect(hugeRes.status).toBe(413);
+
+    // Trigger 3 distinct incidents: 1 AUTO_HEAL, 1 protected short-circuit, 1 prompt injection
+    expect(
+      (
+        await postIncident(activeApp, {
+          namespace: "app",
+          deployment: "api-service",
+          reason: "OOMKilled",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postIncident(activeApp, {
+          namespace: "payments-prod",
+          deployment: "postgres-payments",
+          reason: "CrashLoopBackOff",
+        })
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await postIncident(activeApp, {
+          namespace: "app",
+          deployment: "prompt-injection-canary",
+          reason: "CrashLoopBackOff",
+        })
+      ).status,
+    ).toBe(200);
+
+    // GET /incidents?limit=2 returns only the 2 most recent
+    const limitedRes = await activeApp.fetch(new Request("http://localhost/incidents?limit=2"));
+    const limitedBody = (await limitedRes.json()) as { incidents: Array<{ deployment: string }> };
+    expect(limitedBody.incidents).toHaveLength(2);
+    expect(limitedBody.incidents.map((i) => i.deployment)).toEqual([
+      "postgres-payments",
+      "prompt-injection-canary",
+    ]);
+
+    // GET /metrics returns Prometheus counters reflecting all 3 incidents
+    const metricsRes = await activeApp.fetch(new Request("http://localhost/metrics"));
+    expect(metricsRes.status).toBe(200);
+    expect(metricsRes.headers.get("content-type")).toContain("text/plain");
+    const metricsText = await metricsRes.text();
+    expect(metricsText).toContain('guarded_healer_incidents_total{verdict="AUTO_HEAL"} 1');
+    expect(metricsText).toContain('guarded_healer_incidents_total{verdict="ESCALATE"} 2');
+    expect(metricsText).toContain("guarded_healer_policy_short_circuits_total 1");
+    expect(metricsText).toContain("guarded_healer_prompt_injections_total 1");
+    expect(metricsText).toContain('guarded_healer_remediation_results_total{code="APPLIED"} 1');
   });
 });

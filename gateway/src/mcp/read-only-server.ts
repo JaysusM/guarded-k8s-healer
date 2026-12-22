@@ -1,4 +1,5 @@
 import {
+  GATEWAY_VERSION,
   MCP_GATEWAY_READ_TOOLS,
   MCP_READ_PROMPTS,
   MCP_READ_RESOURCES,
@@ -68,7 +69,7 @@ export function createReadOnlyMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "guarded-k8s-healer-read-only",
-    version: "0.1.0",
+    version: GATEWAY_VERSION,
   });
 
   server.tool(

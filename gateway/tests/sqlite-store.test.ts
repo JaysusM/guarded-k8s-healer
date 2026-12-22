@@ -11,6 +11,7 @@ import {
   LlmProvider,
 } from "@contracts/enums";
 import { IncidentReportSchema } from "@contracts/incident";
+import { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
 import { SqliteIncidentAndEscalationStore } from "@human-in-the-loop/sqlite-store";
 import { createMockGitHubPrClient } from "./mocks/github-pr-client.mock";
 import { createMockK8sClient } from "./mocks/k8s-client.mock";
@@ -181,5 +182,57 @@ describe("SQLite Incident & Escalation Persistence", () => {
       storage: { kind: string; sqlitePath: string | null };
     };
     expect(health.storage).toEqual({ kind: "memory", sqlitePath: null });
+  });
+
+  test("enforces bounded incident retention and limit queries on both memory and SQLite stores", () => {
+    const dir = mkdtempSync(join(tmpdir(), "guarded-k8s-healer-retention-"));
+    tempDirs.push(dir);
+    const dbPath = join(dir, "retention.sqlite");
+
+    const memStore = new IncidentAndEscalationStore(3);
+    const sqlStore = new SqliteIncidentAndEscalationStore(dbPath, 3);
+
+    try {
+      for (let i = 1; i <= 5; i += 1) {
+        const report = IncidentReportSchema.parse({
+          incidentId: `inc_00${i}`,
+          receivedAt: new Date(1_700_000_000_000 + i * 1000).toISOString(),
+          namespace: "app",
+          deployment: "api-service",
+          remediationMode: "GITOPS_PR",
+          verdict: DecisionVerdict.ESCALATE,
+          shortCircuitedByPolicy: true,
+          llmInvoked: false,
+          policyEvaluation: {
+            allowed: false,
+            verdict: "ESCALATE",
+            reasons: [],
+            summary: `Incident ${i}`,
+          },
+          promptInjectionSignals: [],
+          diagnosis: null,
+          writeResult: null,
+          escalation: null,
+          auditTrail: [],
+        });
+        memStore.recordIncident(report);
+        sqlStore.recordIncident(report);
+      }
+
+      expect(memStore.listIncidents().map((r) => r.incidentId)).toEqual([
+        "inc_003",
+        "inc_004",
+        "inc_005",
+      ]);
+      expect(sqlStore.listIncidents().map((r) => r.incidentId)).toEqual([
+        "inc_003",
+        "inc_004",
+        "inc_005",
+      ]);
+      expect(memStore.listIncidents(2).map((r) => r.incidentId)).toEqual(["inc_004", "inc_005"]);
+      expect(sqlStore.listIncidents(2).map((r) => r.incidentId)).toEqual(["inc_004", "inc_005"]);
+    } finally {
+      sqlStore.close();
+    }
   });
 });

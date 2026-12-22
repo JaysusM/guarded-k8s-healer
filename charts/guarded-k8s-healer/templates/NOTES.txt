@@ -1,12 +1,16 @@
 Guarded SRE Gateway ({{ .Release.Name }}) has been deployed to namespace "{{ .Release.Namespace }}".
 
-1. Check gateway health and active guardrails:
+1. Check gateway health, metrics, and active guardrails:
    kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "guarded-k8s-healer.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
    curl -s http://127.0.0.1:{{ .Values.service.port }}/health | jq .
+   curl -s http://127.0.0.1:{{ .Values.service.port }}/metrics
 
 2. Active configuration summary:
    - Remediation mode:    {{ .Values.remediation.mode }}{{ if and (eq .Values.remediation.mode "GITOPS_PR") .Values.gitops.dryRun }} (DRY RUN - no PRs pushed){{ end }}
    - Read-only Web UI:    {{ if .Values.ui.enabled }}enabled (http://127.0.0.1:{{ .Values.service.port }}/ after port-forward){{ else }}disabled (set --set ui.enabled=true to enable){{ end }}
+   - Read-only MCP:       {{ if .Values.mcp.enabled }}enabled (http://127.0.0.1:{{ .Values.service.port }}/mcp after port-forward){{ else }}disabled (set --set mcp.enabled=true to enable){{ end }}
+   - Storage:             {{ if .Values.persistence.enabled }}SQLite PVC ({{ .Values.persistence.size }} mounted at /data){{ else }}in-memory (set --set persistence.enabled=true for SQLite PVC){{ end }}
+   - Escalation webhook:  format={{ .Values.notifications.webhookFormat }}
    - ServiceAccount:      {{ include "guarded-k8s-healer.serviceAccountName" . }} (created={{ .Values.serviceAccount.create }})
    - RBAC created:        {{ .Values.rbac.create }} (enableLiveWrite={{ .Values.rbac.enableLiveWrite }})
    - Allowed namespaces:  {{ if .Values.policy.allowedNamespaces }}{{ join ", " .Values.policy.allowedNamespaces }}{{ else }}(none - fail-closed){{ end }}

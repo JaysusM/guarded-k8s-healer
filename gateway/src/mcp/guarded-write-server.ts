@@ -1,4 +1,4 @@
-import { MCP_WRITE_TOOLS } from "@contracts/constants";
+import { GATEWAY_VERSION, MCP_WRITE_TOOLS } from "@contracts/constants";
 import {
   RemediationActionType,
   TerraformPatchKind,
@@ -42,7 +42,7 @@ export function createGuardedWriteMcpServer(
 ): McpServer {
   const server = new McpServer({
     name: "guarded-k8s-healer-guarded-write",
-    version: "0.1.0",
+    version: GATEWAY_VERSION,
   });
 
   async function verifyWriteAllowed(

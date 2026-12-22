@@ -2,8 +2,8 @@ apiVersion: v2
 name: guarded-k8s-healer
 description: Guarded Kubernetes SRE Gateway with deterministic policy boundaries, MCP read/write isolation, and GitOps PR remediation
 type: application
-version: 0.1.0
-appVersion: "0.1.0"
+version: 1.0.0
+appVersion: "1.0.0"
 keywords:
   - kubernetes
   - sre

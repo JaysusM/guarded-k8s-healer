@@ -20,7 +20,7 @@ export interface IncidentStore {
   readonly storageKind: "memory" | "sqlite";
   recordIncident(report: IncidentReport): IncidentReport;
   getIncident(incidentId: string): IncidentReport | null;
-  listIncidents(): IncidentReport[];
+  listIncidents(limit?: number): IncidentReport[];
   createEscalation(params: CreateEscalationInput): EscalationRecord;
   getEscalation(escalationId: string): EscalationRecord | null;
   listEscalations(status?: EscalationRecord["status"]): EscalationRecord[];
@@ -33,12 +33,22 @@ export interface IncidentStore {
 
 export class IncidentAndEscalationStore implements IncidentStore {
   public readonly storageKind = "memory" as const;
+  private readonly maxIncidents: number;
   private readonly incidents = new Map<string, IncidentReport>();
   private readonly escalations = new Map<string, EscalationRecord>();
+
+  constructor(maxIncidents = 500) {
+    this.maxIncidents = Math.max(1, Math.floor(maxIncidents));
+  }
 
   recordIncident(report: IncidentReport): IncidentReport {
     const validated = IncidentReportSchema.parse(report);
     this.incidents.set(validated.incidentId, validated);
+    while (this.incidents.size > this.maxIncidents) {
+      const oldestKey = this.incidents.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.incidents.delete(oldestKey);
+    }
     return validated;
   }
 
@@ -46,8 +56,12 @@ export class IncidentAndEscalationStore implements IncidentStore {
     return this.incidents.get(incidentId) ?? null;
   }
 
-  listIncidents(): IncidentReport[] {
-    return [...this.incidents.values()];
+  listIncidents(limit?: number): IncidentReport[] {
+    const all = [...this.incidents.values()];
+    if (limit !== undefined && limit > 0) {
+      return all.slice(-limit);
+    }
+    return all;
   }
 
   createEscalation(params: {

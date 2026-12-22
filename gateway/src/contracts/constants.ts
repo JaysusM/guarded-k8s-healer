@@ -1,5 +1,7 @@
 import { LlmProvider } from "@contracts/enums";
 
+export const GATEWAY_VERSION = "1.0.0";
+
 /**
  * Default diagnostic model IDs per LLM provider.
  * Override at runtime via the LLM_MODEL environment variable.

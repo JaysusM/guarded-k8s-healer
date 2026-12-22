@@ -1,4 +1,5 @@
 import type { RemediationMode } from "@/config";
+import type { GatewayMetrics } from "@/observability/metrics";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
 import type { IncidentStore } from "@human-in-the-loop/escalation-store";
@@ -15,4 +16,5 @@ export interface IncidentOrchestratorOptions {
   remediationMode?: RemediationMode;
   minConfidenceForAutoHeal?: number;
   escalationNotifier?: EscalationNotifier;
+  metrics?: GatewayMetrics;
 }

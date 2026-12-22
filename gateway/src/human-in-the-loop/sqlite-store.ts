@@ -28,14 +28,16 @@ interface EscalationRow {
 export class SqliteIncidentAndEscalationStore implements IncidentStore {
   public readonly storageKind = "sqlite" as const;
   public readonly dbPath: string;
+  private readonly maxIncidents: number;
   private readonly db: Database;
 
-  constructor(dbPath: string) {
+  constructor(dbPath: string, maxIncidents = 500) {
     const trimmed = dbPath.trim();
     if (!trimmed) {
       throw new Error("SQLITE_DB_PATH must be a non-empty file path or ':memory:'.");
     }
     this.dbPath = trimmed;
+    this.maxIncidents = Math.max(1, Math.floor(maxIncidents));
 
     if (trimmed !== ":memory:") {
       mkdirSync(dirname(trimmed), { recursive: true });
@@ -90,6 +92,14 @@ export class SqliteIncidentAndEscalationStore implements IncidentStore {
       validated.verdict,
       JSON.stringify(validated),
     );
+    this.db
+      .prepare(
+        `DELETE FROM incidents
+         WHERE seq NOT IN (
+           SELECT seq FROM incidents ORDER BY seq DESC LIMIT ?
+         )`,
+      )
+      .run(this.maxIncidents);
     return validated;
   }
 
@@ -101,10 +111,19 @@ export class SqliteIncidentAndEscalationStore implements IncidentStore {
     return IncidentReportSchema.parse(JSON.parse(row.report_json));
   }
 
-  listIncidents(): IncidentReport[] {
-    const rows = this.db
-      .query<IncidentRow, []>("SELECT report_json FROM incidents ORDER BY seq ASC")
-      .all();
+  listIncidents(limit?: number): IncidentReport[] {
+    const rows =
+      limit !== undefined && limit > 0
+        ? this.db
+            .query<IncidentRow, [number]>(
+              `SELECT report_json FROM (
+                 SELECT seq, report_json FROM incidents ORDER BY seq DESC LIMIT ?
+               ) ORDER BY seq ASC`,
+            )
+            .all(limit)
+        : this.db
+            .query<IncidentRow, []>("SELECT report_json FROM incidents ORDER BY seq ASC")
+            .all();
     return rows.map((row) => IncidentReportSchema.parse(JSON.parse(row.report_json)));
   }
 

@@ -1,4 +1,4 @@
-import { MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@contracts/constants";
+import { GATEWAY_VERSION, MCP_READ_TOOLS, MCP_WRITE_TOOLS } from "@contracts/constants";
 import { RemediationActionType } from "@contracts/enums";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -106,8 +106,8 @@ export class GuardedMcpToolkit {
     const [readClientTransport, readServerTransport] = InMemoryTransport.createLinkedPair();
     const [writeClientTransport, writeServerTransport] = InMemoryTransport.createLinkedPair();
 
-    const readClient = new Client({ name: "gateway-read-client", version: "0.1.0" });
-    const writeClient = new Client({ name: "gateway-write-client", version: "0.1.0" });
+    const readClient = new Client({ name: "gateway-read-client", version: GATEWAY_VERSION });
+    const writeClient = new Client({ name: "gateway-write-client", version: GATEWAY_VERSION });
 
     await Promise.all([
       readServer.connect(readServerTransport),

@@ -2,7 +2,7 @@ import type { GatewayConfig } from "@/config";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { GitOpsPrClient } from "@gitops/gitops.types";
 import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
-import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
+import type { IncidentStore } from "@human-in-the-loop/escalation-store";
 import type { K8sClient } from "@k8s/k8s-client";
 import type { PodPermissionCheckResult } from "@k8s/k8s.types";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
@@ -12,7 +12,7 @@ import type { PodWatcher } from "@watcher/pod-watcher";
 export interface GatewayApp {
   fetch(request: Request): Promise<Response>;
   orchestrator: IncidentOrchestrator;
-  store: IncidentAndEscalationStore;
+  store: IncidentStore;
   mcpToolkit: GuardedMcpToolkit;
   gitopsPrClient?: GitOpsPrClient;
   watcher: PodWatcher;
@@ -26,4 +26,5 @@ export interface CreateGatewayAppOptions {
   diagnoser?: Diagnoser;
   gitopsPrClient?: GitOpsPrClient;
   escalationNotifier?: EscalationNotifier;
+  store?: IncidentStore;
 }

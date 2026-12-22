@@ -52,5 +52,10 @@ Desktop.ini
 *.swo
 *~
 
+# Local SQLite databases
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+
 # Misc
 .impeccable/

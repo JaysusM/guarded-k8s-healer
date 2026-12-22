@@ -6,7 +6,7 @@ import {
 } from "@contracts/constants";
 import { DecisionVerdict, EscalationStatus } from "@contracts/enums";
 import type { PodStatusSummary } from "@contracts/k8s";
-import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
+import type { IncidentStore } from "@human-in-the-loop/escalation-store";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { PolicyConfig } from "@policy/policy-engine.types";
 import { z } from "zod";
@@ -18,7 +18,7 @@ export const READ_ONLY_TOOL_NAMES = Object.values(MCP_READ_TOOLS);
 export const GATEWAY_READ_TOOL_NAMES = Object.values(MCP_GATEWAY_READ_TOOLS);
 
 export interface ReadOnlyMcpContext {
-  store?: IncidentAndEscalationStore;
+  store?: IncidentStore;
   policyConfig?: PolicyConfig;
 }
 

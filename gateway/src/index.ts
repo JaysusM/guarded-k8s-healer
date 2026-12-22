@@ -13,7 +13,7 @@ const server = Bun.serve({
 
 console.log(
   `[guarded-k8s-healer] Gateway listening on http://${server.hostname}:${server.port} ` +
-    `(remediationMode=${config.remediationMode}, context=${config.kubectlContext}, llm=${config.llmProvider}, watcher=${config.watchEnabled}, ui=${config.uiEnabled}, mcpHttp=${config.mcpHttpEnabled})`,
+    `(remediationMode=${config.remediationMode}, context=${config.kubectlContext}, llm=${config.llmProvider}, watcher=${config.watchEnabled}, ui=${config.uiEnabled}, mcpHttp=${config.mcpHttpEnabled}, storage=${app.store.storageKind})`,
 );
 
 if (config.remediationMode === RemediationMode.GITOPS_PR && !app.gitopsPrClient?.isConfigured()) {

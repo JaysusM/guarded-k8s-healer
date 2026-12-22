@@ -130,6 +130,17 @@ secrets:
   escalationWebhookUrl: ""
 
 # ------------------------------------------------------------------------------
+# Optional SQLite Persistence
+# ------------------------------------------------------------------------------
+# Disabled by default (in-memory store). When enabled, mounts a PVC at /data so
+# incident history and HITL escalations survive gateway pod restarts while keeping
+# the container root filesystem strictly read-only.
+persistence:
+  enabled: false
+  size: 1Gi
+  storageClassName: ""
+
+# ------------------------------------------------------------------------------
 # Resources & Scheduling
 # ------------------------------------------------------------------------------
 resources:

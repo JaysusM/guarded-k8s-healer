@@ -39,3 +39,6 @@ data:
   GITOPS_DRY_RUN: {{ .Values.gitops.dryRun | quote }}
   IAC_WORKLOAD_MAP: {{ .Values.gitops.iacWorkloadMap | toJson | quote }}
   ESCALATION_WEBHOOK_FORMAT: {{ .Values.notifications.webhookFormat | quote }}
+  {{- if .Values.persistence.enabled }}
+  SQLITE_DB_PATH: "/data/guarded-k8s-healer.sqlite"
+  {{- end }}

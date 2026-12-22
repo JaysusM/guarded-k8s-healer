@@ -178,6 +178,7 @@ Configure via environment variables or `gateway/.env` (see [`gateway/.env.exampl
 | `MCP_AUTH_TOKEN` | *(unset)* | Optional Bearer token required on `/mcp` (`Authorization: Bearer <token>`). Recommended when exposing `/mcp` beyond `kubectl port-forward` (add to `secrets.existingSecret` in Helm). |
 | `ESCALATION_WEBHOOK_URL` | *(unset)* | Optional outbound `http(s)` webhook URL notified whenever an incident resolves to `ESCALATE` or `UNRESOLVABLE` (all fields secret-redacted; delivery errors never fail incident handling). |
 | `ESCALATION_WEBHOOK_FORMAT` | `GENERIC` | Outbound webhook payload format: `GENERIC` (structured JSON) or `SLACK` (Slack Block Kit). |
+| `SQLITE_DB_PATH` | *(unset — in-memory)* | Optional file path for SQLite persistence (`bun:sqlite` in WAL mode) so incident history, UI, and `/mcp` survive restarts. |
 | `K8S_IN_CLUSTER` | `false` (`true` if `KUBERNETES_SERVICE_HOST` is set) | Use in-cluster ServiceAccount auth instead of local kubeconfig. |
 | `KUBECTL_CONTEXT` | `guarded-k8s-healer` | Local kubeconfig context name when `K8S_IN_CLUSTER=false`. |
 | `ENFORCE_LOCAL_CONTEXT` | `true` | Refuse to start locally against non-Minikube kubeconfig contexts (`false` disables the check). |
@@ -281,6 +282,8 @@ helm upgrade --install guarded-k8s-healer ./charts/guarded-k8s-healer \
 | `secrets.llmApiKey` | `string` | `""` | Inline LLM API key (used only if `existingSecret` is empty; env var name is derived automatically from `llm.provider`). |
 | `secrets.escalationWebhookUrl` | `string` | `""` | Inline `ESCALATION_WEBHOOK_URL` for outbound HITL notifications (used only if `existingSecret` is empty). |
 | `notifications.webhookFormat` | `string` | `"GENERIC"` | Outbound escalation webhook payload format: `"GENERIC"` (JSON) or `"SLACK"` (Block Kit). |
+| `persistence.enabled` | `bool` | `false` | Mount a `ReadWriteOnce` PVC at `/data` and persist incidents & escalations to SQLite across pod restarts (`readOnlyRootFilesystem` stays `true`). |
+| `persistence.size` / `storageClassName` | `string` | `"1Gi"` / `""` | PVC storage size and optional Kubernetes StorageClass name when `persistence.enabled=true`. |
 | `image.repository` / `tag` / `pullPolicy` | `string` | `ghcr.io/jaysusm/guarded-k8s-healer-gateway` / `""` (`Chart.appVersion`) / `IfNotPresent` | Gateway container image settings. |
 | `service.type` / `service.port` | `string` / `int` | `ClusterIP` / `8787` | Kubernetes Service type and HTTP port. |
 | `ui.enabled` | `bool` | `false` | Enable the strictly read-only incident & judgement web dashboard at `GET /` (disabled by default). |

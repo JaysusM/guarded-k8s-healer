@@ -11,7 +11,11 @@ import {
   type EscalationNotifier,
   WebhookEscalationNotifier,
 } from "@human-in-the-loop/escalation-notifier";
-import { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
+import {
+  IncidentAndEscalationStore,
+  type IncidentStore,
+} from "@human-in-the-loop/escalation-store";
+import { SqliteIncidentAndEscalationStore } from "@human-in-the-loop/sqlite-store";
 import { K8sApiClient } from "@k8s/k8s-api-client";
 import type { K8sClient } from "@k8s/k8s-client";
 import { verifyPodReadPermissions } from "@k8s/k8s-permissions";
@@ -68,7 +72,11 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
 
   const mcpToolkit = await GuardedMcpToolkit.create(k8s, policyConfig, gitopsPrClient);
   const diagnoser = options.diagnoser ?? createDiagnoser(config.llmProvider, config.llmModel);
-  const store = new IncidentAndEscalationStore();
+  const store: IncidentStore =
+    options.store ??
+    (config.sqliteDbPath
+      ? new SqliteIncidentAndEscalationStore(config.sqliteDbPath)
+      : new IncidentAndEscalationStore());
 
   const escalationNotifier: EscalationNotifier | undefined =
     options.escalationNotifier ??
@@ -170,6 +178,10 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
           notifications: {
             escalationWebhookConfigured: escalationNotifier?.isConfigured() ?? false,
             format: escalationNotifier?.format ?? config.escalationWebhookFormat,
+          },
+          storage: {
+            kind: store.storageKind,
+            sqlitePath: config.sqliteDbPath ?? null,
           },
           k8sInCluster: config.k8sInCluster,
           remediationMode: config.remediationMode,
@@ -278,6 +290,7 @@ export async function createGatewayApp(options: CreateGatewayAppOptions): Promis
     close: async () => {
       watcher.stop();
       await mcpToolkit.close();
+      store.close?.();
     },
   };
 }

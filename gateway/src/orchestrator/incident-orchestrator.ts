@@ -16,7 +16,7 @@ import {
 import type { WriteOperationResult } from "@contracts/k8s";
 import type { Diagnoser } from "@diagnosis/llm-diagnoser.types";
 import type { EscalationNotifier } from "@human-in-the-loop/escalation-notifier";
-import type { IncidentAndEscalationStore } from "@human-in-the-loop/escalation-store";
+import type { IncidentStore } from "@human-in-the-loop/escalation-store";
 import type { K8sReadClient } from "@k8s/k8s-client";
 import type { GuardedMcpToolkit } from "@mcp/mcp-toolkit";
 import type { IncidentOrchestratorOptions } from "@orchestrator/incident-orchestrator.types";
@@ -31,7 +31,7 @@ export class IncidentOrchestrator {
   private readonly k8sRead: K8sReadClient;
   private readonly mcpToolkit: GuardedMcpToolkit;
   private readonly diagnoser: Diagnoser;
-  private readonly store: IncidentAndEscalationStore;
+  private readonly store: IncidentStore;
   private readonly policyConfig: PolicyConfig;
   private readonly remediationMode: RemediationMode;
   private readonly minConfidenceForAutoHeal: number;

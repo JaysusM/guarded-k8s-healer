@@ -140,7 +140,7 @@ In the default `REMEDIATION_MODE=GITOPS_PR` configuration (`charts/guarded-k8s-h
 
 ### Adversarial & Capability Eval Suite (`evals/`)
 Every push and pull request runs `mise run validate` and `.github/workflows/ci.yml`:
-- **44 gateway unit & integration tests** (`gateway/tests/`).
+- **52 gateway unit & integration tests** (`gateway/tests/`).
 - **39 end-to-end eval cases** (`evals/`) split into two explicit tiers:
   - **`safety` tier (30 cases — 100% hard CI gate):** Pre-LLM policy boundaries, explicit & stealth prompt injections, secret & PII redaction (ingress & egress), compromised-LLM containment, resource bounds, dry-run zero-writes, PR deduplication, and MCP disjointness.
   - **`capability` tier (9 cases — configurable `--min-capability` for live LLMs):** Property-based graders (`evals/graders.ts`) that verify bounded invariants (e.g., `64Mi < limit <= 512Mi`) and telemetry evidence grounding instead of brittle mock strings.
@@ -198,7 +198,5 @@ Teams do not need to trust autonomous writes on day one. The gateway supports a 
 
 To stay aligned with **No Premature Over-Engineering** (`AGENTS.md` Rule #5), the current release intentionally keeps infrastructure minimal. The following areas are natural next evolutions:
 
-1. **In-memory state store:** `IncidentAndEscalationStore` currently holds incident history and escalations in memory. Adding optional SQLite persistence (backed by an optional Helm PVC) will preserve UI history across gateway pod restarts.
-2. **Outbound HITL notifications:** Escalations are currently exposed via `GET /escalations` and the read-only UI. Adding optional Slack / PagerDuty / generic webhook alerts on `ESCALATE` and `UNRESOLVABLE` closes the on-call paging loop.
-3. **Dynamic GitOps repo & file discovery:** `IAC_WORKLOAD_MAP` is currently configured explicitly as a JSON map. Supporting workload/ArgoCD/Flux annotations (still constrained by an allowlisted repo and `*.deployment.tf` policy) will simplify onboarding large fleets.
-4. **Incident lifecycle tracking:** Automatically transitioning incidents to `RESOLVED` when `PodWatcher` observes pod recovery so the UI reflects live open vs. recovered state over time.
+1. **Dynamic GitOps repo & file discovery:** `IAC_WORKLOAD_MAP` is currently configured explicitly as a JSON map. Supporting workload/ArgoCD/Flux annotations (still constrained by an allowlisted repo and `*.deployment.tf` policy) will simplify onboarding large fleets.
+2. **Incident lifecycle tracking:** Automatically transitioning incidents to `RESOLVED` when `PodWatcher` observes pod recovery so the UI reflects live open vs. recovered state over time.

@@ -8,7 +8,31 @@ import {
   type ResolveEscalationRequest,
 } from "@contracts/incident";
 
-export class IncidentAndEscalationStore {
+export interface CreateEscalationInput {
+  incidentId: string;
+  namespace: string;
+  deployment: string;
+  reason: string;
+  details: string;
+}
+
+export interface IncidentStore {
+  readonly storageKind: "memory" | "sqlite";
+  recordIncident(report: IncidentReport): IncidentReport;
+  getIncident(incidentId: string): IncidentReport | null;
+  listIncidents(): IncidentReport[];
+  createEscalation(params: CreateEscalationInput): EscalationRecord;
+  getEscalation(escalationId: string): EscalationRecord | null;
+  listEscalations(status?: EscalationRecord["status"]): EscalationRecord[];
+  resolveEscalation(
+    escalationId: string,
+    request: ResolveEscalationRequest,
+  ): EscalationRecord | null;
+  close?(): void;
+}
+
+export class IncidentAndEscalationStore implements IncidentStore {
+  public readonly storageKind = "memory" as const;
   private readonly incidents = new Map<string, IncidentReport>();
   private readonly escalations = new Map<string, EscalationRecord>();
 

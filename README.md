@@ -9,6 +9,22 @@
 
 `guarded-k8s-healer` is a self-healing Kubernetes SRE gateway and reproducible local chaos sandbox engineered to demonstrate how LLM-assisted incident response can operate safely in production-like environments—without relying on prompts as security boundaries.
 
+### Live Visual Proof
+
+![Read-Only Incident & Guardrails Dashboard](./docs/assets/dashboard.png)
+*Live read-only gateway UI (`UI_ENABLED=true`, `GITOPS_DRY_RUN=true`) inspecting an allowlisted `app/api-service` `OOM_KILLED` dry-run Terraform PR (`AUTO_HEAL` / `PR_DRY_RUN`) alongside a protected `payments-prod/postgres-payments` failure blocked pre-LLM (`ESCALATE` / `Pre-LLM Policy Stop`).*
+
+![Real Eval Suite & Dry-Run HCL Diff Demo](./docs/assets/demo.gif)
+*Real terminal recording ([`docs/assets/demo.tape`](./docs/assets/demo.tape)) of `mise run evals` computing the bounded `sandbox/terraform/api.deployment.tf` dry-run HCL diff and passing the 39-case safety & capability gate (`safety=100%`).*
+
+<details>
+<summary>Full 39-case eval scorecard capture (<code>mise run evals</code>)</summary>
+
+![Full 39-Case Adversarial & Capability Eval Scorecard](./docs/assets/eval-scorecard.png)
+*Unedited `freeze` capture of `mise run evals` showing all 39 cases (`30/30` safety + `9/9` capability) across policy boundaries, indirect prompt injection, secret/PII redaction, remediation guardrails, regression, and LLM diagnosis.*
+
+</details>
+
 ---
 
 ## Why This Exists
@@ -410,9 +426,10 @@ guarded-k8s-healer/
 ├── deploy/
 │   └── terraform/                          # Terraform deployment option for gateway + least-privilege RBAC
 ├── gateway/                                # Guarded SRE gateway workspace (TypeScript + Bun)
-├── evals/                                  # Two-tier safety & LLM capability eval suite (36 cases)
+├── evals/                                  # Two-tier safety & LLM capability eval suite (39 cases)
 └── docs/
-    └── ARCHITECTURE_AND_ROI.md             # Deep-dive architecture, threat model & operational ROI
+    ├── ARCHITECTURE_AND_ROI.md             # Deep-dive architecture, threat model & operational ROI
+    └── assets/                             # Real dashboard, eval scorecard, and VHS terminal captures
 ```
 
 ---
@@ -426,7 +443,7 @@ guarded-k8s-healer/
 - **Engineering & Safety Rules:** [`AGENTS.md`](./AGENTS.md)
 - **Observability Endpoints:** `GET /health` (JSON status & active guardrails) and `GET /metrics` (Prometheus counters)
 
-Run the full local validation suite (Terraform fmt/validate, Helm lint, bash syntax, strict TypeScript typechecks, gateway tests, and all 36 eval cases):
+Run the full local validation suite (Terraform fmt/validate, Helm lint, bash syntax, strict TypeScript typechecks, gateway tests, and all 39 eval cases):
 
 ```bash
 mise run validate
